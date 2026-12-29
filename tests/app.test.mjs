@@ -446,7 +446,7 @@ test("standalone download embeds the local files instead of linking to them", as
   assert.equal(downloads[0].href, "blob:mock-standalone");
   assert.ok(captured.length > 100_000, "standalone file should include HTML, CSS and JS");
   assert.ok(captured.includes("<style>"));
-  assert.ok(captured.includes("--canvas: #050806"), "app CSS is embedded");
+  assert.ok(captured.includes("radial-gradient(1100px 520px at 50% -10%, rgba(212, 175, 55, .10), transparent 62%)"), "app CSS is embedded");
   assert.ok(captured.includes("--tw-border-spacing-x"), "Tailwind CSS is embedded");
   assert.ok(captured.includes("PocketlyCore"));
   assert.ok(captured.startsWith("<!doctype html>"));

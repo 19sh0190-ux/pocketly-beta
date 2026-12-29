@@ -1204,11 +1204,64 @@
         document.querySelector(".tab-panel:not([hidden]) .reflection-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
     });
-    byId("documentationToggle").addEventListener("click", () => {
-      const panel = byId("documentationPanel");
-      panel.hidden = !panel.hidden;
-      byId("documentationToggle").setAttribute("aria-pressed", String(!panel.hidden));
-      if (!panel.hidden) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    const documentationPanel = byId("documentationPanel");
+    const documentationBackdrop = byId("inspectorBackdrop");
+    const documentationToggle = byId("documentationToggle");
+    const setDocumentationOpen = (open, restoreFocus = false) => {
+      documentationPanel.hidden = !open;
+      documentationBackdrop.hidden = !open;
+      documentationToggle.setAttribute("aria-pressed", String(open));
+      document.body.classList.toggle("drawer-open", open);
+      if (open) {
+        documentationPanel.scrollTop = 0;
+        byId("documentationClose")?.focus();
+      } else if (restoreFocus) {
+        documentationToggle.focus();
+      }
+    };
+    documentationToggle.addEventListener("click", () => setDocumentationOpen(documentationPanel.hidden));
+    byId("documentationClose").addEventListener("click", () => setDocumentationOpen(false, true));
+    documentationBackdrop.addEventListener("click", () => setDocumentationOpen(false, true));
+    document.addEventListener("keydown", (event) => {
+      if (documentationPanel.hidden) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDocumentationOpen(false, true);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = [...documentationPanel.querySelectorAll('a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+        .filter((node) => !node.hidden && node.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    const headerMore = byId("headerMore");
+    if (headerMore) {
+      headerMore.querySelectorAll("[role='menuitem']").forEach((item) => {
+        item.addEventListener("click", () => { headerMore.open = false; });
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && headerMore.open) {
+          headerMore.open = false;
+          headerMore.querySelector("summary")?.focus();
+        }
+      });
+      document.addEventListener("click", (event) => {
+        if (headerMore.open && !headerMore.contains(event.target)) headerMore.open = false;
+      });
+    }
+    document.addEventListener("click", (event) => {
+      const close = event.target.closest("[data-reflection-close]");
+      if (!close) return;
+      reflectionVisible = false;
+      applyReflectionVisibility();
+      byId("reflectionToggle")?.focus();
+    });
+    document.querySelectorAll("[data-empty-scenario]").forEach((button) => {
+      button.addEventListener("click", () => loadScenario(button.dataset.emptyScenario));
     });
     document.addEventListener("input", recalculateAll);
     document.addEventListener("change", recalculateAll);
@@ -1362,7 +1415,10 @@
     const loadingScreen = byId("loadingScreen");
     document.body.setAttribute("aria-busy", "false");
     loadingScreen.setAttribute("aria-hidden", "true");
-    requestAnimationFrame(() => loadingScreen.classList.add("is-loaded"));
+    requestAnimationFrame(() => {
+      loadingScreen.classList.add("is-loaded");
+      loadingScreen.setAttribute("aria-hidden", "true");
+    });
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
