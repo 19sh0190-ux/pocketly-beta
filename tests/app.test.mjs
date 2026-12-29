@@ -392,6 +392,11 @@ test("decision notes, report, theme, docs and feedback links work", async (t) =>
     assert.equal(anchor.target, "_blank");
     assert.match(anchor.rel, /noopener/);
   }
+  const aiButton = document.getElementById("aiButton");
+  assert.ok(aiButton, "Ask AI button is present");
+  assert.equal(aiButton.getAttribute("href"), "https://19sh0190-ux.github.io/pocketly-ai/");
+  assert.equal(aiButton.target, "_blank");
+  assert.match(aiButton.rel, /noopener/);
   const projectText = document.getElementById("project-links").textContent;
   assert.match(projectText, /Capacitor/);
   assert.match(projectText, /not a Trusted Web Activity \(TWA\)/);
