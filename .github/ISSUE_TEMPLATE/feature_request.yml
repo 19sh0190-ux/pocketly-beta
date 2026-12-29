@@ -1,0 +1,71 @@
+name: Feature request
+description: Suggest a new tool, scenario, explanation, or improvement for Pocketly.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe a real shopping or budgeting decision Pocketly does not handle well today.
+      placeholder: "Example: I want to compare two packs when one has a coupon that only applies above a minimum spend."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution or change
+      description: What should Pocketly show, ask for, or calculate? Include formulas if you have them.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area does this relate to?
+      options:
+        - A new calculator tool
+        - True unit price
+        - Offer decoder / price history
+        - Marketing trick scanner
+        - Need vs. want
+        - Shrinkflation detector
+        - EMI / BNPL decoder
+        - Subscription check
+        - Smart cart
+        - Work-time cost
+        - Cost per use
+        - Bundle vs. single
+        - Split cart
+        - Repair vs. replace
+        - Sample scenarios
+        - Explanations, documentation or accessibility
+        - Saved reports, offline mode or install
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: audience
+    attributes:
+      label: Who is this for, and why is it useful for learning?
+      description: Pocketly is used by Grade 8 students and other first-time budgeters, so plain language matters.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Worked example
+      description: Give sample numbers with the result you would expect. Hand-checked math is very helpful.
+      placeholder: |
+        Inputs: ...
+        Expected result: ...
+        Why: ...
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered or extra context
+      description: Existing tools or workarounds, sketches, links, or anything else.
+    validations:
+      required: false

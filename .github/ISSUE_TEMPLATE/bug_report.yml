@@ -1,0 +1,101 @@
+name: Bug report
+description: Report something that is broken or gives a wrong result in Pocketly.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Pocketly. Please do not include passwords, full card numbers, or other private information.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+      placeholder: "Example: The cart says shipping is ₹0 even though my subtotal is below the free-shipping threshold."
+    validations:
+      required: true
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Which tool or area?
+      options:
+        - True unit price
+        - Offer decoder / price history
+        - Marketing trick scanner
+        - Need vs. want
+        - Shrinkflation detector
+        - EMI / BNPL decoder
+        - Subscription check
+        - Smart cart
+        - Work-time cost
+        - Cost per use
+        - Bundle vs. single
+        - Split cart
+        - Repair vs. replace
+        - Decision notes / report / saved data
+        - Theme, install or offline mode
+        - Documentation or links
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Inputs to reproduce
+      description: List every number, dropdown choice, and item you entered. A sample scenario name is fine if it was not edited.
+      placeholder: |
+        Budget: 2000
+        Free-shipping threshold: 999
+        Items: School supplies 650 (need), Headphones 1499 (want)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Enter ...
+        4. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected result and actual result
+      description: If the math looks wrong, show your hand calculation.
+      placeholder: |
+        Expected: ...
+        Actual: ...
+        Hand calculation: ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Device and browser
+      placeholder: "Example: Android 15, Chrome 131; or Windows 11, Edge 131"
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: How are you using Pocketly?
+      options:
+        - Hosted website (GitHub Pages)
+        - Downloaded standalone HTML file
+        - Installed PWA
+        - Android app
+        - Running locally from the repository
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, console errors, or extra context
+      description: Paste any red console errors or attach screenshots. Do not include private information.
+    validations:
+      required: false
