@@ -120,7 +120,7 @@ Use **Install app** when the browser offers installation. Otherwise, the button 
 
 ## Deploy to GitHub Pages
 
-The workflow in `.github/workflows/deploy-pages.yml` deploys the repository root on every push to `main`. It uses `configure-pages` with `enablement: true`, so on a repository where Pages has not been set up yet the workflow asks GitHub to enable Pages with **Source: GitHub Actions** automatically. If an organization policy blocks that, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** once and re-run the workflow. After that, each push updates the live site at <https://19sh0190-ux.github.io/pocketly-beta/>.
+The workflow in `.github/workflows/deploy-pages.yml` deploys the repository root on every push to `main`. **First-time setup:** open **Settings → Pages** in the repository and set **Build and deployment → Source** to **GitHub Actions**. The workflow token cannot create the Pages site by itself; until this one-time step is done, the deploy job stops at "Configure Pages". After Pages is enabled, re-run the workflow (or push again) and each subsequent push updates the live site at <https://19sh0190-ux.github.io/pocketly-beta/>.
 
 ## Data and learning limits
 
