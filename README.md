@@ -4,7 +4,7 @@
 
   <h3>Pocketly</h3>
 
-  A responsive, offline-first shopping and budgeting app with 13 tools for comparing prices, decoding offers, and spending intentionally.
+  A calm, offline-first personal finance workspace: spending, budgets, goals, bills and a transparent on-device assistant.
   <br>
   <strong><a href="https://19sh0190-ux.github.io/pocketly-beta/">Open Pocketly live »</a></strong>
   <br>
@@ -14,11 +14,9 @@
   <a href="https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=feature_request.yml">Request a feature</a>
   ·
   <a href="https://github.com/19sh0190-ux/pocketly-beta/issues">All issues</a>
-  ·
-  <a href="https://github.com/19sh0190-ux/pocketly-android">Android repo</a>
 
   [![Deploy website](https://github.com/19sh0190-ux/pocketly-beta/actions/workflows/deploy-pages.yml/badge.svg?branch=main)](https://github.com/19sh0190-ux/pocketly-beta/actions/workflows/deploy-pages.yml)
-  [![Tests](https://img.shields.io/badge/tests-28%20node%3Atest%20checks-10b981)](#tests)
+  [![Tests](https://img.shields.io/badge/tests-76%20node%3Atest%20checks-10b981)](#tests)
   [![PWA](https://img.shields.io/badge/PWA-installable-10b981)](#install-and-work-offline)
   [![Offline first](https://img.shields.io/badge/offline-first-10b981)](#install-and-work-offline)
 
@@ -26,58 +24,56 @@
 
 ## Overview
 
-Pocketly is a **free, installable browser app** for practicing everyday money decisions. Enter your own prices and terms, see the real cost, and read the rule the calculator used. There is no backend, no account, and no tracking. Learning progress stays in your browser.
+Pocketly is a **free, installable browser app** that shows where your money is, what is safe to spend, and what a decision would do to your future balance. It has no backend, no account and no analytics: the demo data, your edits and the conversation all live in this browser's local storage.
 
-This `pocketly-beta` repository is the maintained version. It upgrades the original single-file prototype with:
+The app is organised into five areas:
 
-- **Price-history sanity checks.** Compare today's price with a typical price and recent low, flag a crossed-out "was" price that is inflated, and grade how fresh the price check is (fresh ≤ 7 days, aging 8–30 days, stale > 30 days).
-- **More realistic cost comparisons.** Delivery/hidden fees, add-on accessories, paid warranty plans, return/restocking fees and warranty length are shown in the unit-price comparison. The cart supports a card-offer minimum, a free-shipping threshold, and one shipping charge on a combined split cart.
-- **Plain-language explanations.** Every tool has a "How this is calculated" rule note and a "Decision notes" box. The Documentation view explains formulas, limits, and when an estimate should not be trusted.
-- **Build-free editing, no runtime CDN.** `core.js`, `app.js`, `styles.css` and a prebuilt `tailwind.css` are the real files the page loads. Fonts are self-hosted, so the first load also works offline after installation.
-- **Tested calculations.** Pure functions in `core.js` are tested by hand-checked examples, and the page itself is tested with jsdom.
-- **Sample scenarios.** One selector loads a realistic preset for any of the 13 tools so a class, demo, or reviewer can explore without typing every field.
+| Area | What it answers |
+| --- | --- |
+| **Home** | Net available balance, safe to spend, safe to save, spending vs. budgets, goals, upcoming bills and alerts that need a look |
+| **Activity & Budgets** | Every posted transaction with search and filters, inline category changes, and monthly budget cards with an adjust dialog |
+| **Tools & Planning** | Savings goal planner, debt payoff simulator, recurring bill tracker and what-if scenario modeler |
+| **Assistant** | Ask about spending, bills, goals or changes in plain language; answers render metrics, charts, tables and confirmation cards |
+| **Accounts & Security** | Connected sources, sync, automation rules, per-scope assistant permissions, JSON export, reset and theme |
 
-## The 13 tools
+## The assistant
 
-| # | Tool | What it helps you check |
-| --- | --- | --- |
-| 1 | True unit price | Cost per g/ml/piece/load after discount, delivery, add-ons and warranty |
-| 2 | Offer decoder | BOGO value, capped cashback, and an inflated "was" price |
-| 3 | Trick scanner | Six common pressure tactics and a pause score |
-| 4 | Need vs. want | Cost per use, a 24-hour pause, and an 8% opportunity-cost illustration |
-| 5 | Shrinkflation detector | Smaller pack, same price — the hidden unit-price rise |
-| 6 | EMI / BNPL decoder | Processing fee, percentage charges, lost cash discount, teaching annual rate |
-| 7 | Subscription check | Monthly/yearly drain over 1 and 5 years, plus forgone growth |
-| 8 | Smart cart | Needs vs. wants, budget remaining, card-offer minimum, shipping rule |
-| 9 | Work-time cost | Price converted into hours of take-home work |
-| 10 | Cost per use | Value verdict, including a cool-down for expensive wants |
-| 11 | Bundle vs. single | Buy-more offers, combo packs, and separate delivery fees |
-| 12 | Split cart | Bank-offer threshold, fair discount split, pooled shipping |
-| 13 | Repair vs. replace | 50% of replacement cost and 25% remaining-life rules |
+The assistant is **deterministic and on-device**. It is an intent router plus a registry of pure calculation tools; it never does arithmetic in its own head and never invents a number.
 
-### Beyond the calculators
+- **Tool registry.** `tools.js` exposes 19 tools with JSON schemas, including `getSpendingSummary`, `detectRecurringBills`, `simulateDebtPayoff`, `calculateSavingsGoal`, `modelWhatIf`, `proposeBudgetUpdate` and `recategorizeTransaction`. Read tools never mutate data. Write tools only build a *proposal*.
+- **Confirmation first.** Every change — budget limit, transaction category, new goal, reminder days, automation rule — renders as an interactive Before → After card. Nothing changes until **Confirm**. Each card also offers **Edit** (reopens the task with the right question), **Cancel** and, once applied, **Undo** with conflict protection.
+- **Persistent tasks.** Multi-step requests ("Set my dining budget" → "8000", or choosing between two matching transactions) are stored as tasks in the same local state as your data, so a reload does not lose a half-finished request. Open tasks appear in the assistant rail.
+- **Clarify instead of guessing.** Missing or ambiguous parameters produce one short follow-up question. Permissions can block reads or writes before any tool runs, and the reply points to Accounts & Security.
+- **Freshness and missing data.** Every figure is tied to its sync time; stale data adds an explicit warning callout, and missing data produces a fallback message rather than a fabricated zero.
 
-- Add **Decision notes** to any tool, save progress locally, and print or save a Pocketly report as PDF.
-- Read the **Documentation** panel for a glossary, cited references, the assumptions behind each estimate, and the "What these estimates cannot know" limits.
-- Switch between **dark and light themes**, use keyboard focus styles, or install the app.
-- Load any of the 13 **sample scenarios** from the top bar.
+Try:
+
+- "Where did my dining spend jump?"
+- "How much can I safely save this month?"
+- "What bills are due in the next 14 days?"
+- "Set my dining budget to 8000"
+- "Move the Toit payment to Entertainment"
+- "Create a goal for a bike 120000 by Dec 2027"
+- "What if I cut dining by 20%?"
 
 ## Architecture
 
-`index.html` contains the markup only. The browser loads local assets in this order:
+`index.html` contains the static shell only. The browser loads local assets in this order:
 
 | File | Role |
 | --- | --- |
-| `index.html` | Page structure, labels, forms, documentation and links |
-| `tailwind.css` | Prebuilt, minified Tailwind utility CSS (no CDN) |
-| `styles.css` | App theme, components and self-hosted `@font-face` rules |
-| `fonts/` | Inter and Plus Jakarta Sans variable font files, with their SIL Open Font License texts |
-| `core.js` | Pure calculation functions; works in the browser as `PocketlyCore` and in Node via `module.exports` |
-| `app.js` | DOM wiring, saved state, reports, scenarios and the standalone download |
+| `index.html` | Shell, sidebar/bottom nav, top bar, view containers, drawer, composer forms |
+| `styles.css` | Full light/dark theme using CSS variables, layout and components; self-hosted `@font-face` rules |
+| `fonts/` | Inter and Plus Jakarta Sans variable font files with their licenses |
+| `finance.js` | Data layer: typed/JSDoc seed data, date and money helpers, freshness, local-storage load/save and validation (`PocketlyFinance`) |
+| `tools.js` | Pure deterministic calculators, proposal builders, apply/undo reducers and JSON tool schemas (`PocketlyTools`) |
+| `assistant.js` | Parsers, intent classifier, permission checks, task state, handlers and confirmation lifecycle (`PocketlyAssistant`) |
+| `app.js` | Rendering, event wiring, chat/confirmation UI, modal, toast undo, theme and PWA registration; never performs financial math itself |
+| `core.js` | Legacy shopping-calculator library, kept tested for reference; not loaded by the app |
 | `service-worker.js` | Precaches the app shell for offline use |
 | `manifest.json`, `icon.svg` | Installable PWA metadata |
 
-There is **no duplicate inline copy** of the JavaScript or CSS. Edit the external files directly.
+There is no framework, bundler, CDN, external API or AI key. `app.js` builds DOM with `createElement`/`textContent`; user and data-derived strings are never interpreted as HTML.
 
 ## Run locally
 
@@ -89,14 +85,7 @@ python -m http.server 8080
 # then open http://localhost:8080/
 ```
 
-Tailwind utilities are already built into `tailwind.css`. If you add or change utility classes in `index.html`, `app.js`, or `core.js`, rebuild it:
-
-```powershell
-npm install
-npm run build:css
-```
-
-No framework or bundler is needed to run the app.
+No build step and no CSS rebuild are needed for the app UI. `npm run build:css` still exists for the legacy `tailwind.input.css` pipeline, but the finance workspace does not depend on Tailwind utilities.
 
 ## Tests
 
@@ -107,36 +96,37 @@ npm test
 
 The suite uses Node's built-in test runner and `jsdom`:
 
-- `tests/core.test.mjs` hand-checks every calculator, including boundary dates, offer caps, shipping rules, split-cart rounding and fee handling.
-- `tests/app.test.mjs` loads the real `index.html` with `core.js` and `app.js`, verifies that no CDN or inline app code remains, loads all 13 sample scenarios, edits fields, checks decision notes/reports/theme/links, and verifies the standalone download embeds the local files.
+- `tests/finance.test.mjs` — seed totals, date helpers, freshness thresholds and storage round-trips/corruption recovery.
+- `tests/tools.test.mjs` — schemas and hand-checked outputs for every calculator, proposal, apply/undo reducer and conflict guard.
+- `tests/assistant.test.mjs` — intent routing, parsers, read replies, clarification across turns, confirmation/edit/cancel/undo, permissions, stale and missing data, message injection safety.
+- `tests/app.test.mjs` — loads the real `index.html` in jsdom, boots the app and exercises navigation, transaction filtering and inline recategorisation, budget modal with undo, drawer chat and rich blocks, confirmation cards, reload persistence, permissions, sync/reset/theme flows, tools forms and XSS safety.
+- `tests/core.test.mjs` — the original 23 hand-checked shopping-calculator tests remain untouched.
 
-See [`TESTING.md`](TESTING.md) for seven worked scenarios with inputs, hand math, and the exact outputs the app shows.
+See [`TESTING.md`](TESTING.md) for worked examples with expected numbers.
 
 ## Install and work offline
 
-When Pocketly is served from HTTPS or localhost, the page registers `service-worker.js`. HTML, CSS, JavaScript, fonts, the manifest and the icon are precached, so after the first successful load the app can reopen without a network connection.
-
-Use **Install app** when the browser offers installation. Otherwise, the button downloads `Pocketly-Standalone.html`, a single self-contained file with the CSS and JavaScript embedded; it can be opened from a device's files and added to the home screen. Opening `index.html` via `file://` also runs, but browsers do not allow service workers on `file://`.
+When Pocketly is served from HTTPS or localhost, the page registers `service-worker.js`. HTML, CSS, JavaScript, fonts, the manifest and the icon are precached, so after the first successful load the app can reopen without a network connection. Opening `index.html` via `file://` also runs the app, but browsers do not allow service workers on `file://`.
 
 ## Deploy to GitHub Pages
 
 The workflow in `.github/workflows/deploy-pages.yml` deploys the repository root on every push to `main`. **First-time setup:** open **Settings → Pages** in the repository and set **Build and deployment → Source** to **GitHub Actions**. The workflow token cannot create the Pages site by itself; until this one-time step is done, the deploy job stops at "Configure Pages". After Pages is enabled, re-run the workflow (or push again) and each subsequent push updates the live site at <https://19sh0190-ux.github.io/pocketly-beta/>.
 
-## Data and learning limits
+## Data, privacy and limits
 
-- Prices, fees and seller terms are entered by you. Pocketly does **not** fetch live listings, track prices automatically, or verify merchant terms.
-- **Price history** depends on the typical price, recent low, and check date you enter. The verdict is a comparison with those numbers, not a market forecast. A "genuine-looking deal" can still be a bad purchase if you did not need the item.
-- **Freshness** is guidance: fresh is 7 days old or less, aging is 8–30 days, and stale is more than 30 days. Recheck older prices before relying on them.
-- **EMI annual rate** is a simplified teaching comparison based on total cost over the tenure, not a lender's APR. Real loans may use reducing-balance interest, GST, insurance, or other charges.
-- **8% growth illustrations** are hypothetical and not promises. They ignore inflation, taxes, and investment risk.
-- **Split-cart shares** are proportional to cart value (or 50/50 when selected), capped by each person's cart value. Shipping is computed once on the combined cart and allocated proportional to cart value. Actual bank offers may have excluded categories, caps, or rounding rules.
-- **Repair vs. replace** applies simple 50% cost and 25% remaining-life thresholds. It cannot see reliability, data loss, warranty terms, or the environmental cost of a new device.
-- Saved notes, report entries and your chosen theme stay in local browser storage. **Clear my data** in the Report removes them. Nothing is uploaded.
-- Results are **learning estimates, not financial advice**.
+- Pocketly has **no backend**: accounts, transactions, budgets, goals, bills, rules, tasks, messages and the theme are stored in `localStorage` under `pocketly.finance.v2` and `pocketly.theme.v2`.
+- The demo snapshot is deterministic for a given day, so totals in this README and in tests assume **31 Dec 2026**. Other dates shift "days until due" and current-month rows accordingly.
+- **Sync** refreshes local timestamps only; it does not contact a bank. Data older than 48 hours is marked stale.
+- **Safe to spend** is checking balance minus bills due in the next 14 days minus a ₹10,000 cash buffer. **Safe to save** is the lesser of that and this month's surplus. Both are planning aids, not advice.
+- **Savings projections** compound monthly at the annual return you enter and count calendar months to the target date; required monthly contributions round up to the rupee. Returns are assumptions, not promises.
+- **Debt payoff** accrues interest monthly at APR ÷ 12 with minimums paid first and extra payment rolled into the priority debt (avalanche or snowball); it ignores fees, taxes and changing rates.
+- **What-if projections** extrapolate this month's posted income and expenses and assume no investment return; they are illustrations, not forecasts.
+- **Recurring detection** treats active bills plus merchants with at least two flagged recurring transactions as recurring; price increases compare the latest charge to the previous one.
+- Results are **planning estimates, not financial advice**.
 
 ## Related projects
 
-- [Pocketly for Android](https://github.com/19sh0190-ux/pocketly-android) — a separate Android build that packages the web app with **Capacitor** and bundles the web assets inside an APK. It is not a Trusted Web Activity (TWA) wrapper around the hosted site and not a native Java/Kotlin rewrite. The web source of truth remains this repository.
+- [Pocketly for Android](https://github.com/19sh0190-ux/pocketly-android) — a separate Android build that packages the web app with **Capacitor**. The web source of truth remains this repository.
 
 ## Feedback
 
@@ -144,4 +134,4 @@ The workflow in `.github/workflows/deploy-pages.yml` deploys the repository root
 - [Request a feature](https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=feature_request.yml)
 - [Browse open issues](https://github.com/19sh0190-ux/pocketly-beta/issues)
 
-Please include the tool name, inputs, expected result and what the app showed. Screenshots or the printed report help a lot.
+Please include what you asked or clicked, what you expected and what the app showed. Screenshots help a lot.

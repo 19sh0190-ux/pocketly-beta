@@ -2,495 +2,147 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c0b09">
-  <meta name="description" content="Compare prices, decode offers, manage spending, and make every rupee count.">
-  <title>Pocketly</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f3ec">
+  <meta name="description" content="Pocketly is a calm personal finance workspace: track spending, plan goals and debt payoff, and make changes only when you confirm.">
+  <title>Pocketly — Your money, clearly</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg?v=gold">
-  <link rel="stylesheet" href="./tailwind.css">
+  <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./core.js" defer></script>
+  <script src="./finance.js" defer></script>
+  <script src="./tools.js" defer></script>
+  <script src="./assistant.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
-<body aria-busy="true">
-  <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite" aria-label="Preparing Pocketly">
-    <div class="loading-card">
-      <div class="loading-head">
-        <div class="brand-mark loading-mark" aria-hidden="true"><span class="brand-symbol">₹</span></div>
-        <div>
-          <p class="eyebrow mb-2">Pocketly</p>
-          <h1 class="loading-title">Preparing your workspace</h1>
-          <p class="loading-subtitle">Loading your tools and saved comparisons.</p>
-        </div>
-      </div>
-      <div class="loading-skeleton" aria-hidden="true">
-        <div class="skeleton skeleton-title"></div>
-        <div class="skeleton-row"><span class="skeleton skeleton-pill"></span><span class="skeleton skeleton-pill"></span><span class="skeleton skeleton-pill"></span></div>
-        <div class="skeleton-grid"><span class="skeleton skeleton-card"></span><span class="skeleton skeleton-card"></span></div>
-      </div>
-      <div class="loading-indicator" aria-hidden="true"><span class="loading-spinner"></span><span class="loading-progress"><span></span></span></div>
-      <p class="loading-caption">Preparing your workspace</p>
-    </div>
-  </div>
-  <div class="ambient-grid" aria-hidden="true"></div>
-  <div class="top-toast" id="toast" role="status" aria-live="polite" hidden>
-    <div class="toast-inner"><p id="toastMessage" class="text-sm leading-5"></p><button id="toastClose" class="toast-close" type="button" aria-label="Dismiss notification"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
-  </div>
-  <div id="inspectorBackdrop" class="inspector-backdrop" hidden></div>
-  <div class="page-shell py-5 sm:py-8">
-    <header class="app-header mb-5">
-      <div class="app-header-main">
-        <div class="app-brand-group">
-          <div class="brand-mark" aria-hidden="true"><span class="brand-symbol">₹</span></div>
-          <div class="app-brand-copy"><p class="eyebrow mb-1">Everyday shopping &amp; budgeting</p><h1 class="display-font hero-title">Pocketly</h1><p class="app-tagline">Outsmart marketing tricks, decode real prices, and make every rupee count.</p></div>
-        </div>
-        <div class="app-header-side">
-          <div class="savings-pill" id="savingsPill" aria-live="polite"><span class="savings-orb"><svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" aria-hidden="true"><path d="M4 11.5 8 15l8-10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="savings-copy"><span class="savings-heading"><span class="savings-label">Total smart savings discovered</span><span class="savings-badge"><span class="savings-badge-dot" aria-hidden="true"></span>LIVE</span></span><strong id="smartSavingsValue" class="savings-value metric">₹571.13</strong><span id="smartSavingsMeta" class="savings-meta">Potential savings across your comparisons</span></span></div>
-          <div class="app-header-actions">
-          <a id="aiButton" class="action-button action-ai" href="https://19sh0190-ux.github.io/pocketly-ai/" target="_blank" rel="noopener" aria-label="Open Pocketly AI assistant"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="M10 2.6 11.7 7.3 16.4 9 11.7 10.7 10 15.4 8.3 10.7 3.6 9 8.3 7.3 10 2.6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.6 13.4 16.2 15l1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor"/></svg><span>Ask AI</span></a>
-          <button id="themeToggle" type="button" class="theme-toggle" role="switch" aria-checked="true" aria-label="Switch to light mode"><span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-thumb"></span></span><span id="themeToggleLabel">Dark mode</span></button>
-          <button id="installButton" type="button" class="action-button action-primary" aria-label="Install or download the app"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="M10 2.5v9m0 0 3.2-3.2M10 11.5 6.8 8.3M3.5 13.2v2.3c0 .6.4 1 1 1h11c.6 0 1-.4 1-1v-2.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Install app</span></button>
-          <details class="header-more" id="headerMore">
-            <summary class="action-button action-secondary header-more-trigger" aria-label="More app actions" aria-haspopup="menu">
-              <svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><circle cx="10" cy="4" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="16" r="1.5" fill="currentColor"/></svg>
-              <span>More</span>
-            </summary>
-            <div class="header-more-panel" role="menu" aria-label="More app actions">
-          <button id="shareButton" role="menuitem" type="button" class="action-button action-secondary"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="M7 10.5 13.3 7M7 9.5l6.3 3.5M6 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm8-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Share summary</span></button>
-            <button id="resetButton" role="menuitem" type="button" class="action-button action-secondary"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="M4 6.5h12M8 6.5V4.7c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7v1.8m-6.5 0 .6 9c0 .5.4.8.9.8h5.9c.5 0 .9-.3.9-.8l.6-9M8.2 9v4.8m3.6-4.8v4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reset all</span></button>
-            </div>
-          </details>
-          </div>
-        </div>
-      </div>
-      <div class="app-header-meta"><span class="app-meta-dot" aria-hidden="true"></span>      <span>13 practical deal tools</span><span class="app-meta-divider" aria-hidden="true"></span><span>Built for real-life shopping decisions</span></div>
-    </header>
-    <nav aria-label="Financial tools" class="tool-nav mb-7">
-      <div class="tool-nav-head">
-        <p class="eyebrow tool-nav-title">Your toolkit</p>
-        <div class="tool-nav-controls">
-          <span class="tool-nav-count">13 tools</span>
-          <div class="tool-nav-views" role="group" aria-label="More views">
-            <button type="button" id="reflectionToggle" class="tool-view-button" aria-pressed="false">Decision notes</button>
-            <button type="button" id="documentationToggle" class="tool-view-button" aria-pressed="false" aria-controls="documentationPanel">Documentation</button>
-          </div>
-          <button type="button" class="tool-nav-arrow" data-tool-scroll="left" aria-label="Scroll tools left"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="m12.5 5-5 5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button type="button" class="tool-nav-arrow" data-tool-scroll="right" aria-label="Scroll tools right"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="m7.5 5 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        </div>
-      </div>
-      <div role="tablist" class="tab-rail" id="toolRail">
-      <button id="tab-unit" class="tool-tab" role="tab" aria-label="Unit price" title="Unit price" aria-selected="true" aria-controls="panel-unit" tabindex="0" data-tab="unit"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 4h14M3 8h14M3 12h8M3 16h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="m14 13 3 3 2-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tab-label">Unit price</span></button>
-      <button id="tab-offers" class="tool-tab" role="tab" aria-label="Offer decoder" title="Offer decoder" aria-selected="false" aria-controls="panel-offers" tabindex="-1" data-tab="offers"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 10V4.5h5.5L17 13l-4 4-8.5-8.5ZM6.5 7h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 10.5 13 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="tab-label">Offer decoder</span></button>
-      <button id="tab-traps" class="tool-tab" role="tab" aria-label="Trick scanner" title="Trick scanner" aria-selected="false" aria-controls="panel-traps" tabindex="-1" data-tab="traps"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 18 17H2L10 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7v4m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="tab-label">Trick scanner</span></button>
-      <button id="tab-value" class="tool-tab" role="tab" aria-label="Need or want" title="Need or want" aria-selected="false" aria-controls="panel-value" tabindex="-1" data-tab="value"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 16.5h14M5 13V9m5 4V4m5 9V7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="m4 6 5-3 5 2 3-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tab-label">Need or want</span></button>
-      <button id="tab-shrink" class="tool-tab" role="tab" aria-label="Shrinkflation" title="Shrinkflation" aria-selected="false" aria-controls="panel-shrink" tabindex="-1" data-tab="shrink"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 5h12M6 5v10m8-10v10M4 15h12M8 8h4m-4 4h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="tab-label">Shrinkflation</span></button>
-      <button id="tab-emi" class="tool-tab" role="tab" aria-label="EMI decoder" title="EMI decoder" aria-selected="false" aria-controls="panel-emi" tabindex="-1" data-tab="emi"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h8M6 11h2m2 0h1m2 0h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="tab-label">EMI decoder</span></button>
-      <button id="tab-subscriptions" class="tool-tab" role="tab" aria-label="Subscriptions" title="Subscriptions" aria-selected="false" aria-controls="panel-subscriptions" tabindex="-1" data-tab="subscriptions"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7.5h12l1 9H3l1-9ZM6 7.5a4 4 0 0 1 8 0M7 11h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tab-label">Subscriptions</span></button>
-      <button id="tab-cart" class="tool-tab" role="tab" aria-label="Smart cart" title="Smart cart" aria-selected="false" aria-controls="panel-cart" tabindex="-1" data-tab="cart"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 3h2l2 10h9l2-7H5.3M8 16.5h.01M14 16.5h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 8h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="tab-label">Smart cart</span></button>
-      <button id="tab-life" class="tool-tab" role="tab" data-tab="life" aria-controls="panel-life" aria-selected="false" tabindex="-1"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v4l3 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Life cost</span></button>
-      <button id="tab-cpu" class="tool-tab" role="tab" data-tab="cpu" aria-controls="panel-cpu" aria-selected="false" tabindex="-1"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 16V8m5 8V4m5 12v-5m4 5H2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Cost / use</span></button>
-      <button id="tab-bundle" class="tool-tab" role="tab" data-tab="bundle" aria-controls="panel-bundle" aria-selected="false" tabindex="-1"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 6h14l-1 10H4L3 6ZM6 6V4h8v2M7 10h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Combo check</span></button>
-      <button id="tab-split" class="tool-tab" role="tab" data-tab="split" aria-controls="panel-split" aria-selected="false" tabindex="-1"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="3" stroke="currentColor" stroke-width="1.5"/><circle cx="14" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 9.5 11.5 10.5M10 5h6m-2-2 2 2-2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Split cart</span></button>
-      <button id="tab-repair" class="tool-tab" role="tab" data-tab="repair" aria-controls="panel-repair" aria-selected="false" tabindex="-1"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m12.5 3 4.5 4.5-8.5 8.5H4v-4.5l8.5-8.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m10.5 5 4.5 4.5" stroke="currentColor" stroke-width="1.6"/></svg><span>Repair / replace</span></button>
-    </div></nav>
-    <main class="pb-7">
-      <section class="scenario-bar glass-panel" aria-labelledby="scenario-bar-title">
-        <div class="scenario-bar-copy">
-          <p class="eyebrow mb-1">Try a worked example</p>
-          <h2 id="scenario-bar-title" class="display-font text-base font-extrabold text-emerald-50">Load a sample scenario</h2>
-          <p class="mt-1 text-[.69rem] leading-5 text-zinc-400">Every scenario is illustrative and uses numbers you could change. Pick one for any of the 13 tools.</p>
-        </div>
-        <div class="scenario-controls">
-          <label for="scenarioSelect" class="sr-only">Sample scenario</label>
-          <select id="scenarioSelect" class="scenario-select">
-            <option value="">Choose one of 13 worked examples…</option>
-            <option value="unit-online-local">1 · Unit price — delivery, warranty plan and return fee</option>
-            <option value="offers-was-now">2 · Offer decoder — inflated 'was' price + capped cashback</option>
-            <option value="traps-high">3 · Trick scanner — urgency, anchor pricing and drip fees</option>
-            <option value="value-want">4 · Need vs. want — ₹2,400 want used 20 times</option>
-            <option value="shrink-snack">5 · Shrinkflation — 500 g to 450 g at the same price</option>
-            <option value="emi-six-month">6 · EMI decoder — six-month plan with fees and lost cash discount</option>
-            <option value="subscriptions-gaming">7 · Subscriptions — ₹149 gaming pass every month</option>
-            <option value="cart-over-budget">8 · Smart cart — over-budget cart with a card offer and shipping rule</option>
-            <option value="life-sneakers">9 · Life cost — ₹3,600 sneakers on a ₹30,000 salary</option>
-            <option value="cpu-want">10 · Cost per use — ₹2,400 want used 12 times</option>
-            <option value="bundle-overbuy">11 · Bundle check — buy 2 get 1 free when you need only one</option>
-            <option value="split-bank-offer">12 · Split cart — bank offer, proportional discount and shipping</option>
-            <option value="repair-laptop">13 · Repair vs. replace — ₹4,500 repair on an ₹18,000 laptop</option>
-          </select>
-          <button id="loadScenarioButton" type="button" class="action-button action-primary">Load sample scenario</button>
-        </div>
-      </section>
-      <section id="panel-unit" class="tab-panel" role="tabpanel" aria-labelledby="tab-unit" tabindex="0" data-panel="unit">
-        <div class="mb-5 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between"><div><p class="eyebrow mb-2">01 · Compare the real cost</p><h2 class="section-heading">True unit price</h2><p class="muted mt-2 max-w-2xl text-sm leading-6">A better deal is the lower cost for the same amount, after discounts and delivery.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Russo (1977); Sprott et al. (2003), quantity surcharges.</p></div>
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between xl:justify-end"><div><p class="mb-2 text-[.65rem] font-bold uppercase tracking-[.1em] text-zinc-500">Try a quick demo</p><div class="flex flex-wrap gap-2">
-            <button class="preset-chip" type="button" data-preset="rice" aria-pressed="true"><svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M3 13h10M4 11V6l4-3 4 3v5M6 7h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Grocery: Rice/Atta Pack</button>
-            <button class="preset-chip" type="button" data-preset="snacks" aria-pressed="false"><svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M5 2.5h6l1 11H4l1-11ZM6 5h4M6.5 8h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Snacks: Chips Shrinkflation</button>
-            <button class="preset-chip" type="button" data-preset="local" aria-pressed="false"><svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M2 6h12l-1 7H3L2 6ZM3 6l1-3h8l1 3M6 9v2m4-2v2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Online vs. Local Store</button>
-          </div></div><div class="flex items-center gap-2 sm:pl-3"><label for="measurementUnit" class="text-[.69rem] font-bold text-zinc-400">Compare by</label><select id="measurementUnit" class="unit-select"><option value="g">Grams (g)</option><option value="ml">Milliliters (ml)</option><option value="pieces">Pieces / Count</option></select></div></div>
-        </div>
-        <div class="grid gap-3 lg:grid-cols-2">
-          <article id="optionCardA" class="unit-card glass-panel"><div class="mb-4 flex min-h-9 items-start justify-between gap-3"><div class="flex items-center gap-3"><span class="grid h-8 w-8 place-items-center rounded-lg border border-emerald-300/20 bg-emerald-300/10 text-xs font-extrabold text-emerald-200">A</span><div><p class="text-[.63rem] font-extrabold uppercase tracking-[.12em] text-zinc-500">Option A</p><p class="mt-0.5 text-sm font-bold text-zinc-100">First pick</p></div></div><span id="badgeA" class="winner-badge" hidden><svg viewBox="0 0 20 20" class="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M6 3h8v4a4 4 0 0 1-8 0V3Zm0 1H3.5v1.5A2.5 2.5 0 0 0 6 8m8-4h2.5v1.5A2.5 2.5 0 0 1 14 8m-4 3v3m-3 2h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> BEST VALUE</span></div>
-            <div class="grid gap-x-3 gap-y-3 sm:grid-cols-2"><div class="sm:col-span-2"><label for="brandA" class="field-label">Brand / store</label><input id="brandA" class="input-control" type="text" value="Grain House" maxlength="40" placeholder="Name this option"></div><div><label for="priceA" class="field-label">Sticker price <span class="text-emerald-200">₹</span></label><input id="priceA" class="input-control" type="number" min="0" step="0.01" value="365"></div><div><label for="discountA" class="field-label">Discount <span class="text-emerald-200">%</span></label><input id="discountA" class="input-control" type="number" min="0" max="100" step="0.1" value="5"></div><div><label for="feeA" class="field-label">Extra / delivery <span class="text-emerald-200">₹</span></label><input id="feeA" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="quantityA" class="field-label">Net quantity (<span class="unit-abbr">g</span>)</label><input id="quantityA" class="input-control" type="number" min="0" step="0.01" value="5000"></div><div><label for="accessoriesA" class="field-label">Add-ons / accessories · ₹</label><input id="accessoriesA" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="warrantyPlanA" class="field-label">Paid warranty plan · ₹</label><input id="warrantyPlanA" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="returnFeeA" class="field-label">Return / restocking fee · ₹</label><input id="returnFeeA" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="warrantyMonthsA" class="field-label">Warranty included (months)</label><input id="warrantyMonthsA" class="input-control" type="number" min="0" step="1" value="12"></div></div>
-            <div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Net cost</p><p id="netA" class="metric tabular-nums">₹346.75</p></div><div class="result-well"><p class="result-label">Unit price</p><p id="unitA" class="metric tabular-nums text-emerald-200">₹0.0694 / g</p></div></div>
-          
-            <p id="unitNoteA" class="unit-note">Return/restocking fee ₹0.00 · 12 months warranty</p>
-          </article>
-          <article id="optionCardB" class="unit-card glass-panel"><div class="mb-4 flex min-h-9 items-start justify-between gap-3"><div class="flex items-center gap-3"><span class="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-xs font-extrabold text-zinc-300">B</span><div><p class="text-[.63rem] font-extrabold uppercase tracking-[.12em] text-zinc-500">Option B</p><p class="mt-0.5 text-sm font-bold text-zinc-100">Second pick</p></div></div><span id="badgeB" class="winner-badge" hidden><svg viewBox="0 0 20 20" class="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M6 3h8v4a4 4 0 0 1-8 0V3Zm0 1H3.5v1.5A2.5 2.5 0 0 0 6 8m8-4h2.5v1.5A2.5 2.5 0 0 1 14 8m-4 3v3m-3 2h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> BEST VALUE</span></div>
-            <div class="grid gap-x-3 gap-y-3 sm:grid-cols-2"><div class="sm:col-span-2"><label for="brandB" class="field-label">Brand / store</label><input id="brandB" class="input-control" type="text" value="Value Basket" maxlength="40" placeholder="Name this option"></div><div><label for="priceB" class="field-label">Sticker price <span class="text-emerald-200">₹</span></label><input id="priceB" class="input-control" type="number" min="0" step="0.01" value="299"></div><div><label for="discountB" class="field-label">Discount <span class="text-emerald-200">%</span></label><input id="discountB" class="input-control" type="number" min="0" max="100" step="0.1" value="0"></div><div><label for="feeB" class="field-label">Extra / delivery <span class="text-emerald-200">₹</span></label><input id="feeB" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="quantityB" class="field-label">Net quantity (<span class="unit-abbr">g</span>)</label><input id="quantityB" class="input-control" type="number" min="0" step="0.01" value="4000"></div><div><label for="accessoriesB" class="field-label">Add-ons / accessories · ₹</label><input id="accessoriesB" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="warrantyPlanB" class="field-label">Paid warranty plan · ₹</label><input id="warrantyPlanB" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="returnFeeB" class="field-label">Return / restocking fee · ₹</label><input id="returnFeeB" class="input-control" type="number" min="0" step="0.01" value="0"></div><div><label for="warrantyMonthsB" class="field-label">Warranty included (months)</label><input id="warrantyMonthsB" class="input-control" type="number" min="0" step="1" value="12"></div></div>
-            <div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Net cost</p><p id="netB" class="metric tabular-nums">₹299.00</p></div><div class="result-well"><p class="result-label">Unit price</p><p id="unitB" class="metric tabular-nums">₹0.0748 / g</p></div></div>
-          
-            <p id="unitNoteB" class="unit-note">Return/restocking fee ₹0.00 · 12 months warranty</p>
-          </article>
-        </div>
-        <div class="glass-panel mt-3 rounded-2xl p-4 sm:p-5"><div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><div><p class="eyebrow">Head-to-head</p><p id="unitWinner" class="mt-1.5 font-bold text-emerald-200">Grain House wins at ₹0.0694 per g.</p><p id="unitSaving" class="mt-1 text-xs text-zinc-400">7.2% lower per unit · ₹5.40 saved per kg</p></div><div class="w-full max-w-md space-y-3"><div class="bar-row"><span class="text-xs font-extrabold text-emerald-200">A</span><div class="bar-track"><div id="priceBarA" class="bar-fill" style="width:92.8%"></div></div><span class="text-right text-[.65rem] text-zinc-400">lower cost</span></div><div class="bar-row"><span class="text-xs font-extrabold text-zinc-400">B</span><div class="bar-track"><div id="priceBarB" class="bar-fill secondary" style="width:100%"></div></div><span class="text-right text-[.65rem] text-zinc-400">per <span class="unit-abbr">g</span></span></div></div></div></div>
-      </section>
-      <section id="panel-offers" class="tab-panel" role="tabpanel" aria-labelledby="tab-offers" tabindex="0" data-panel="offers" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">02 · Get past the headline</p><h2 class="section-heading">Fake discount & offer decoder</h2><p class="muted mt-2 text-sm leading-6">Turn “free” and “up to” into the price you really pay.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Chen et al. (2012), bonus-pack value; Morwitz et al. (1998), partitioned pricing.</p></div><div class="grid gap-3 xl:grid-cols-2">
-          <article class="glass-panel rounded-2xl p-4 sm:p-5"><div class="flex items-start justify-between gap-3"><div><p class="eyebrow">Bundle math</p><h3 class="display-font mt-1 text-lg font-bold">Buy X, get Y free</h3></div><span class="rounded-lg border border-emerald-300/15 bg-emerald-300/5 px-2.5 py-1.5 text-[.61rem] font-extrabold tracking-wide text-emerald-200">BOGO DECODER</span></div>
-            <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3"><div><label for="buyX" class="field-label">Buy X</label><input id="buyX" class="input-control" type="number" min="0" step="1" value="2"></div><div><label for="getY" class="field-label">Get Y free</label><input id="getY" class="input-control" type="number" min="0" step="1" value="1"></div><div class="col-span-2 sm:col-span-1"><label for="itemPrice" class="field-label">Sticker price · ₹</label><input id="itemPrice" class="input-control" type="number" min="0" step="0.01" value="60"></div></div>
-            <div class="mt-4 grid gap-2 sm:grid-cols-3"><div class="result-well"><p class="result-label">True discount</p><p id="bogoDiscount" class="metric tabular-nums text-emerald-200">33.3%</p></div><div class="result-well"><p class="result-label">Price per item</p><p id="bogoUnit" class="metric tabular-nums">₹40.00</p></div><div class="result-well"><p class="result-label">Cash spent</p><p id="bogoBill" class="metric tabular-nums">₹120.00</p></div></div>
-            <div class="mt-3 flex gap-3 rounded-xl border border-emerald-300/15 bg-emerald-300/[.045] p-3.5"><span class="grid h-7 w-7 flex-0 place-items-center rounded-lg bg-emerald-300/10 text-emerald-200"><svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="M10 2.5 12 7l4.8.5-3.6 3.2 1 4.8-4.2-2.5-4.2 2.5 1-4.8-3.6-3.2L8 7l2-4.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg></span><div><p class="text-xs font-extrabold text-emerald-100">Smart reality check</p><p class="mt-1 text-[.7rem] leading-5 text-zinc-400">A bundle only saves money if you actually need all <strong id="bogoCount" class="text-zinc-200">3</strong> items before they go to waste.</p></div></div>
-          </article>
-          <article class="glass-panel rounded-2xl p-4 sm:p-5"><div class="flex items-start justify-between gap-3"><div><p class="eyebrow">Fine-print math</p><h3 class="display-font mt-1 text-lg font-bold">Capped cashback</h3></div><span class="rounded-lg border border-amber-300/15 bg-amber-300/5 px-2.5 py-1.5 text-[.61rem] font-extrabold tracking-wide text-amber-200">CAP CHECK</span></div>
-            <div class="mt-4 grid gap-3 sm:grid-cols-3"><div><label for="cartBill" class="field-label">Cart bill · ₹</label><input id="cartBill" class="input-control" type="number" min="0" step="0.01" value="2500"></div><div><label for="cashbackPct" class="field-label">Advertised %</label><input id="cashbackPct" class="input-control" type="number" min="0" max="100" step="0.1" value="20"></div><div><label for="cashbackCap" class="field-label">Cashback cap · ₹</label><input id="cashbackCap" class="input-control" type="number" min="0" step="0.01" value="200"></div></div>
-            <div class="mt-4 rounded-xl border border-white/[.07] bg-black/20 p-3.5"><div class="flex flex-wrap items-center justify-between gap-2"><span class="text-xs text-zinc-400">Advertised rate <strong id="advertisedPct" class="ml-1 text-zinc-200">20.0%</strong></span><span class="text-xs text-zinc-600">vs.</span><span class="text-xs text-zinc-400">Real rate <strong id="cashbackDiscount" class="ml-1 text-amber-200">8.0%</strong></span></div><div class="mt-3 h-1.5 overflow-hidden rounded-full bg-white/5"><div class="h-full w-[40%] rounded-full bg-gradient-to-r from-amber-400 to-emerald-300" id="cashbackVisual"></div></div></div>
-            <div class="mt-3 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Rupees saved</p><p id="actualCashback" class="metric tabular-nums text-emerald-200">₹200.00</p></div><div class="result-well"><p class="result-label">You actually pay</p><p id="netPayable" class="metric tabular-nums">₹2,300.00</p></div></div><p id="cashbackComparison" class="mt-2 text-right text-[.65rem] font-semibold text-zinc-500">8.0% actual rate</p>
-          </article>
-          <article class="glass-panel rounded-2xl p-4 sm:p-5 xl:col-span-2">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p class="eyebrow">Price-history sanity check</p>
-                <h3 class="display-font mt-1 text-lg font-bold">Is the “was” price real?</h3>
-              </div>
-              <span class="rounded-lg border border-emerald-300/15 bg-emerald-300/5 px-2.5 py-1.5 text-[.61rem] font-extrabold tracking-wide text-emerald-200">WAS-NOW CHECK</span>
-            </div>
-            <p class="muted mt-2 text-xs leading-5">Enter prices you have actually seen. Pocketly does not fetch live prices or price history, so the date you last checked matters.</p>
-            <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <div>
-                <label for="priceNow" class="field-label">Current price · ₹</label>
-                <input id="priceNow" class="input-control" type="number" min="0" step="0.01" value="1899">
-              </div>
-              <div>
-                <label for="priceWas" class="field-label">Crossed-out “was” price · ₹</label>
-                <input id="priceWas" class="input-control" type="number" min="0" step="0.01" value="2499">
-              </div>
-              <div>
-                <label for="priceTypical" class="field-label">Typical price you have seen · ₹</label>
-                <input id="priceTypical" class="input-control" type="number" min="0" step="0.01" value="1999">
-              </div>
-              <div>
-                <label for="priceLow" class="field-label">Lowest price (~90 days) · ₹</label>
-                <input id="priceLow" class="input-control" type="number" min="0" step="0.01" value="1799">
-              </div>
-              <div>
-                <label for="priceCheckedOn" class="field-label">Price last checked on</label>
-                <input id="priceCheckedOn" class="input-control" type="date" value="">
-              </div>
-            </div>
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <span class="result-label">Price freshness</span>
-              <span id="priceFreshness" class="freshness-chip" data-freshness="missing">NOT DATED</span>
-            </div>
-            <div class="mt-4 grid gap-3 lg:grid-cols-[1.15fr_.85fr]">
-              <div>
-                <p id="saleVerdict" class="suite-verdict mt-3">TYPICAL PRICE</p>
-                <p id="priceAdvice" class="mt-2 text-xs leading-5 text-zinc-300">Enter the current price and the typical price you have seen to check this sale.</p>
-              </div>
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-                <div class="result-well">
-                  <p class="result-label">Claimed discount</p>
-                  <p id="claimedDiscount" class="metric tabular-nums text-zinc-200">—</p>
-                </div>
-                <div class="result-well">
-                  <p class="result-label">Real discount vs typical</p>
-                  <p id="realDiscount" class="metric tabular-nums text-emerald-200">—</p>
-                </div>
-                <div class="result-well">
-                  <p class="result-label">Vs. 90-day low</p>
-                  <p id="priceVsLow" class="metric tabular-nums text-zinc-200">—</p>
-                </div>
-              </div>
-            </div>
-          </article>
-        </div>
-      </section>
-      <section id="panel-traps" class="tab-panel" role="tabpanel" aria-labelledby="tab-traps" tabindex="0" data-panel="traps" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">03 · Notice the nudge</p><h2 class="section-heading">Marketing trick scanner</h2><p class="muted mt-2 text-sm leading-6">Tap each tactic you spot. A score is a reason to pause and investigate, not proof of wrongdoing.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Huber et al. (1982); Mathur et al. (2019); India CCPA Dark Patterns Guidelines (2023).</p></div><div class="grid gap-3 lg:grid-cols-[1.25fr_.75fr]"><div class="grid gap-2 sm:grid-cols-2">
-          <label class="trap-card"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">False urgency & scarcity</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Countdown timers or “Only 2 left!” banners.</span></span></label>
-          <label class="trap-card"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">Anchor & charm pricing</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Inflated crossed-out MRP beside a .99 price.</span></span></label>
-          <label class="trap-card"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">Decoy size pricing</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Medium size priced almost as high as large.</span></span></label>
-          <label class="trap-card"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">Drip pricing at checkout</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Handling, packaging, or delivery fees appear at the final step.</span></span></label>
-          <label class="trap-card"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">Basket sneaking</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Extras are already ticked or added without a clear choice.</span></span></label>
-          <label class="trap-card sm:col-span-2"><input class="trap-check" type="checkbox" data-trap><span><strong class="block text-xs font-extrabold">Confirmshaming</strong><span class="mt-1 block text-[.68rem] leading-5 text-zinc-400">Guilt-based button wording makes saying no feel embarrassing.</span></span></label>
-        </div><aside class="glass-panel flex flex-col justify-between rounded-2xl p-5 sm:p-6"><div>        <div class="flex items-center justify-between gap-3"><p class="eyebrow">Your risk read</p><span id="trapCount" class="metric mt-0 text-3xl font-extrabold">0</span></div><p class="mt-1 text-xs text-zinc-500">of 6 tactics selected</p>
-          <div id="riskProgress" class="risk-track mt-5" role="progressbar" aria-label="Marketing tactic score" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><span class="risk-segment" data-risk-segment></span><span class="risk-segment" data-risk-segment></span><span class="risk-segment" data-risk-segment></span><span class="risk-segment" data-risk-segment></span><span class="risk-segment" data-risk-segment></span><span class="risk-segment" data-risk-segment></span></div><div class="mt-5"><span id="riskBadge" class="risk-badge">SAFE & TRANSPARENT</span></div><p id="riskMessage" class="mt-3 text-sm leading-6 text-zinc-300">No tactics selected. Keep comparing the actual price and product details.</p></div><div class="mt-6 border-t border-emerald-100/10 pt-4 text-[.66rem] leading-5 text-zinc-500">Look for evidence. A genuine offer should stand up to a calm comparison.</div></aside></div>
-      </section>
-      <section id="panel-value" class="tab-panel" role="tabpanel" aria-labelledby="tab-value" tabindex="0" data-panel="value" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">04 · Make the choice yours</p><h2 class="section-heading">Need vs. want value check</h2><p class="muted mt-2 text-sm leading-6">See what a purchase costs each time you use it, and what that money could become.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Thaler (1985), mental accounting; Frederick et al. (2009), opportunity cost.</p></div><div class="grid gap-3 lg:grid-cols-[.82fr_1.18fr]"><section class="glass-panel rounded-2xl p-4 sm:p-5" aria-label="Purchase details">
-          <div class="mb-4 flex items-center justify-between gap-3"><p class="field-label mb-0">What kind of purchase?</p><span class="text-[.62rem] font-bold uppercase tracking-[.08em] text-zinc-600">Step 1</span></div><div class="segmented w-full" role="group" aria-label="Purchase category"><button class="segment-button flex-1" type="button" data-category="want" aria-pressed="true">Want · nice to have</button><button class="segment-button flex-1" type="button" data-category="need" aria-pressed="false">Need · essential</button></div>
-          <label for="purchaseCategory" class="screen-reader-only">Purchase category</label><select id="purchaseCategory" class="screen-reader-only" tabindex="-1" aria-hidden="true"><option value="want" selected>Want (Nice to Have)</option><option value="need">Need (Essential)</option></select>
-          <div class="mt-5 grid gap-3 sm:grid-cols-2"><div><label for="totalCost" class="field-label">Total item cost · ₹</label><input id="totalCost" class="input-control" type="number" min="0" step="0.01" value="2400"></div><div><label for="estimatedUses" class="field-label">Realistic uses</label><input id="estimatedUses" class="input-control" type="number" min="0" step="1" value="20"></div></div><div class="mt-3 flex flex-wrap items-center gap-2"><span class="mr-1 text-[.64rem] font-bold text-zinc-500">Quick set</span><button class="quick-use" type="button" data-uses="1">1×</button><button class="quick-use" type="button" data-uses="10">10×</button><button class="quick-use" type="button" data-uses="50">50×</button><button class="quick-use" type="button" data-uses="100">100×</button></div><p class="mt-4 text-[.65rem] leading-5 text-zinc-500">Growth is an illustration using 8% annual compound returns, not a promise of future results.</p>
-        </section><section class="glass-panel rounded-2xl p-4 sm:p-5" aria-label="Value results"><div class="flex items-center justify-between gap-3"><p class="eyebrow">Your money snapshot</p><span class="rounded-lg border border-emerald-300/10 bg-emerald-300/[.045] px-2.5 py-1 text-[.62rem] font-bold text-emerald-100/70">5 YEAR VIEW</span></div>
-          <div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Cost per use</p><p id="costPerUse" class="metric tabular-nums text-emerald-200">₹120.00</p></div><div class="result-well"><p class="result-label">Value at 8% growth</p><p id="opportunityCost" class="metric tabular-nums">₹3,526.39</p></div></div>
-          <div class="mt-4 space-y-3"><div><div class="mb-1.5 flex justify-between gap-3 text-[.65rem]"><span class="font-semibold text-zinc-400">Spend today</span><strong id="spendToday" class="tabular-nums text-zinc-200">₹2,400.00</strong></div><div class="growth-track"><div id="spendBar" class="growth-fill" style="width:68%"></div></div></div><div><div class="mb-1.5 flex justify-between gap-3 text-[.65rem]"><span class="font-semibold text-zinc-400">Invested for 5 years</span><strong id="investedValue" class="tabular-nums text-emerald-200">₹3,526.39</strong></div><div class="growth-track"><div id="investedBar" class="growth-fill future" style="width:100%"></div></div></div></div>
-          <div id="cooldownAlert" class="cooldown-card mt-4" role="status" hidden><p class="text-xs font-extrabold text-amber-200">A 24-hour pause could help</p><p class="mt-1 text-[.7rem] leading-5 text-amber-100/75">This want costs over ₹100 each use. Give yourself a day, then decide if it still fits your priorities.</p></div><div id="valueNote" class="mt-4 rounded-xl border border-emerald-300/15 bg-emerald-300/[.045] p-3 text-[.7rem] leading-5 text-zinc-300">Does your estimate of how often you will use it feel realistic?</div>
-        </section></div>
-      </section>
-      <section id="panel-shrink" class="tab-panel" role="tabpanel" aria-labelledby="tab-shrink" tabindex="0" data-panel="shrink" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">05 · Check what changed</p><h2 class="section-heading">Shrinkflation detector</h2><p class="muted mt-2 text-sm leading-6">Compare the old and new price per gram, millilitre, or piece—not just the package sticker.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Gourville & Koehler (2004), consumer response to package downsizing.</p></div>
-        <div class="grid gap-3 lg:grid-cols-[1.05fr_.95fr]">
-          <article class="glass-panel rounded-2xl p-4 sm:p-5"><div class="grid gap-3 sm:grid-cols-2"><div><label for="shrinkUnit" class="field-label">Measure in</label><select id="shrinkUnit" class="input-control"><option value="g">Grams (g)</option><option value="ml">Milliliters (ml)</option><option value="pieces">Pieces / Count</option></select></div><div class="hidden sm:block"></div><div><label for="oldQuantity" class="field-label">Old pack quantity</label><input id="oldQuantity" class="input-control" type="number" min="0" step="0.01" value="500"></div><div><label for="oldPrice" class="field-label">Old price · ₹</label><input id="oldPrice" class="input-control" type="number" min="0" step="0.01" value="100"></div><div><label for="newQuantity" class="field-label">New pack quantity</label><input id="newQuantity" class="input-control" type="number" min="0" step="0.01" value="450"></div><div><label for="newPrice" class="field-label">New price · ₹</label><input id="newPrice" class="input-control" type="number" min="0" step="0.01" value="100"></div></div></article>
-          <aside class="glass-panel rounded-2xl p-4 sm:p-5"><div class="flex flex-wrap items-start justify-between gap-3"><div><p class="eyebrow">Pack-to-pack comparison</p><p id="shrinkAlert" class="mt-2 text-sm font-extrabold text-amber-200" role="status">Stealth inflation alert</p></div><span class="risk-badge medium">SAME STICKER · LESS PRODUCT</span></div><div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Old unit price</p><p id="oldUnitPrice" class="metric tabular-nums">₹0.2000 / g</p></div><div class="result-well"><p class="result-label">New unit price</p><p id="newUnitPrice" class="metric tabular-nums text-amber-200">₹0.2222 / g</p></div><div class="result-well"><p class="result-label">Quantity lost</p><p id="weightLost" class="metric tabular-nums">10.0%</p></div><div class="result-well"><p class="result-label">Hidden unit-price hike</p><p id="hiddenHike" class="metric tabular-nums text-rose-300">11.1%</p></div></div><p class="mt-3 text-[.68rem] leading-5 text-zinc-500">A negative hike means the new unit price is lower. Check package labels to confirm the quantities are comparable.</p></aside>
-        </div>
-      </section>
-      <section id="panel-emi" class="tab-panel" role="tabpanel" aria-labelledby="tab-emi" tabindex="0" data-panel="emi" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">06 · Look beyond “zero cost”</p><h2 class="section-heading">No-cost EMI & BNPL decoder</h2><p class="muted mt-2 text-sm leading-6">Add up fees, hidden charges, and the cash discount you give up to estimate the real cost.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Prelec & Loewenstein (1998), payment coupling and delayed payment.</p></div>
-        <div class="grid gap-3 lg:grid-cols-[1.05fr_.95fr]">
-          <article class="glass-panel rounded-2xl p-4 sm:p-5"><div class="grid gap-3 sm:grid-cols-2"><div><label for="emiPrice" class="field-label">Product price · ₹</label><input id="emiPrice" class="input-control" type="number" min="0" step="0.01" value="30000"></div><div><label for="emiMonths" class="field-label">Tenure</label><select id="emiMonths" class="input-control"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select></div><div><label for="processingFee" class="field-label">Upfront processing fee · ₹</label><input id="processingFee" class="input-control" type="number" min="0" step="0.01" value="499"></div><div><label for="hiddenCharges" class="field-label">Interest / GST charged · % of price</label><input id="hiddenCharges" class="input-control" type="number" min="0" step="0.1" max="100" value="1"></div><div class="sm:col-span-2"><label for="foregoneDiscount" class="field-label">Cash discount you give up · ₹</label><input id="foregoneDiscount" class="input-control" type="number" min="0" step="0.01" value="1500"></div></div></article>
-          <aside class="glass-panel rounded-2xl p-4 sm:p-5"><p class="eyebrow">What it really costs</p><div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">True total cost</p><p id="emiTrueTotal" class="metric tabular-nums text-emerald-200">₹32,299.00</p></div><div class="result-well"><p class="result-label">Extra cost vs cash</p><p id="emiExtra" class="metric tabular-nums text-amber-200">₹2,299.00</p></div></div><div class="mt-3 rounded-xl border border-emerald-300/10 bg-black/20 p-4"><p class="result-label">Estimated effective annual cost rate</p><p id="emiAnnualRate" class="metric tabular-nums text-2xl">15.9%</p><p class="mt-2 text-[.66rem] leading-5 text-zinc-500">A simple annualized estimate based on extra charges and tenure—not a lender APR quote. Compare the written repayment schedule before agreeing.</p></div></aside>
-        </div>
-      </section>
-      <section id="panel-subscriptions" class="tab-panel" role="tabpanel" aria-labelledby="tab-subscriptions" tabindex="0" data-panel="subscriptions" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">07 · Spot the quiet drain</p><h2 class="section-heading">Subscription & auto-renewal drain</h2><p class="muted mt-2 text-sm leading-6">A small recurring payment can grow into a large long-term cost.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: DellaVigna & Malmendier (2006), “Paying Not to Go to the Gym”.</p></div>
-        <article class="glass-panel rounded-2xl p-4 sm:p-5"><p class="field-label">Quick add an example</p><div class="flex flex-wrap gap-2"><button type="button" class="preset-chip" data-subscription="gaming">Gaming Pass · ₹149/mo</button><button type="button" class="preset-chip" data-subscription="media">Music / Video App · ₹199/mo</button><button type="button" class="preset-chip" data-subscription="cloud">Cloud / App Trial · ₹299/mo</button></div>
-          <div class="mt-5 grid gap-3 sm:grid-cols-3"><div><label for="serviceName" class="field-label">Service name</label><input id="serviceName" class="input-control" type="text" maxlength="50" value="Music / Video App"></div><div><label for="billingCycle" class="field-label">Billing cycle</label><select id="billingCycle" class="input-control"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div><div><label for="subscriptionFee" class="field-label">Fee · ₹</label><input id="subscriptionFee" class="input-control" type="number" min="0" step="0.01" value="199"></div></div>
-          <div class="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-300/10 bg-black/20 p-3"><span class="text-xs font-bold text-zinc-400">Your subscription</span><strong id="subscriptionLabel" class="text-right text-sm text-emerald-200">Music / Video App · ₹199 / month</strong></div>
-          <div class="mt-3 grid gap-2 sm:grid-cols-3"><div class="result-well"><p class="result-label">1-year drain</p><p id="drainOneYear" class="metric tabular-nums">₹2,388.00</p></div><div class="result-well"><p class="result-label">5-year drain</p><p id="drainFiveYears" class="metric tabular-nums">₹11,940.00</p></div><div class="result-well"><p class="result-label">10-year invested wealth · 8%</p><p id="subscriptionWealth" class="metric tabular-nums text-emerald-200">₹36,472.00</p></div></div>
-          <p class="mt-3 text-[.66rem] leading-5 text-zinc-500">Investment comparison assumes the equivalent amount is invested at the end of each billing period and earns a steady 8% annual return. Illustrative only, not a guarantee.</p>
-        </article>
-      </section>
-      <section id="panel-cart" class="tab-panel" role="tabpanel" aria-labelledby="tab-cart" tabindex="0" data-panel="cart" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">08 · Keep your plan in view</p><h2 class="section-heading">Smart cart & impulse budget guard</h2><p class="muted mt-2 text-sm leading-6">Build a list before shopping and make the wants fit the budget—not the other way around.</p><p class="mt-1 text-[.65rem] text-zinc-600">Research lens: Heath & Soll (1996), mental budgeting and pre-commitment.</p></div>
-        <div class="grid gap-3 lg:grid-cols-[1.05fr_.95fr]">
-          <article class="glass-panel rounded-2xl p-4 sm:p-5"><div class="mb-4 max-w-xs"><label for="targetBudget" class="field-label">Target budget · ₹</label><input id="targetBudget" class="input-control" type="number" min="0" step="0.01" value="2500"></div>
-              <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label for="cartFreeShippingThreshold" class="field-label">Free-shipping threshold · ₹</label>
-                  <input id="cartFreeShippingThreshold" class="input-control" type="number" min="0" step="0.01" value="999">
-                </div>
-                <div>
-                  <label for="cartShippingFee" class="field-label">Shipping fee below threshold · ₹</label>
-                  <input id="cartShippingFee" class="input-control" type="number" min="0" step="0.01" value="79">
-                </div>
-                <div>
-                  <label for="cartOfferMin" class="field-label">Card-offer minimum spend · ₹</label>
-                  <input id="cartOfferMin" class="input-control" type="number" min="0" step="0.01" value="1000">
-                </div>
-                <div>
-                  <label for="cartCardDiscount" class="field-label">Card-offer discount · ₹</label>
-                  <input id="cartCardDiscount" class="input-control" type="number" min="0" step="0.01" value="100">
-                </div>
-              </div><form id="cartForm" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_120px_auto] sm:items-end"><div><label for="cartItemName" class="field-label">Item name</label><input id="cartItemName" class="input-control" type="text" maxlength="60" placeholder="e.g. School notebook" required></div><div><label for="cartItemPrice" class="field-label">Price · ₹</label><input id="cartItemPrice" class="input-control" type="number" min="0.01" step="0.01" placeholder="0.00" required></div><div><label for="cartItemType" class="field-label">Type</label><select id="cartItemType" class="input-control"><option value="need">Need</option><option value="want">Want</option></select></div><button class="action-button action-primary" type="submit">Add item</button></form>
-            <div id="cartItems" class="mt-4 space-y-2" aria-live="polite"></div><div id="cartEmpty" class="empty-state mt-4" hidden>
-            <span class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="h-5 w-5" fill="none"><path d="M3 4h2l2 11h10l2-8H6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="19" r="1.2" fill="currentColor"/><circle cx="17" cy="19" r="1.2" fill="currentColor"/></svg></span>
-            <p class="empty-state-title">Your cart is empty</p>
-            <p class="empty-state-copy">Add a need or want above, or load the sample cart to see the budget check in action.</p>
-            <button type="button" class="action-button action-secondary" data-empty-scenario="cart-over-budget">Load sample cart</button>
-          </div>
-          </article>
-          <aside class="glass-panel rounded-2xl p-4 sm:p-5"><div class="flex items-center justify-between gap-3"><p class="eyebrow">Budget check</p><span id="cartStatus" class="risk-badge">ON TRACK</span></div><div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Items subtotal</p><p id="cartTotal" class="metric tabular-nums">₹1,050.00</p></div><div class="result-well"><p class="result-label">Budget remaining</p><p id="budgetRemaining" class="metric tabular-nums text-emerald-200">₹1,450.00</p></div></div><div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"><div class="result-well"><p class="result-label">Total payable</p><p id="cartPayable" class="metric tabular-nums text-emerald-200">₹950.00</p></div><div class="result-well"><p class="result-label">Card offer applied</p><p id="cartOfferDiscount" class="metric tabular-nums">₹100.00</p></div><div class="result-well"><p class="result-label">Shipping</p><p id="cartShipping" class="metric tabular-nums">₹0.00</p></div></div><p id="cartRulesHint" class="mt-3 text-[.68rem] leading-5 text-zinc-500"></p><div class="mt-4"><div class="mb-1.5 flex justify-between text-[.66rem]"><span class="text-zinc-400">Budget used</span><strong id="budgetPercent" class="tabular-nums text-zinc-200">42.0%</strong></div><div class="bar-track h-3"><div id="budgetBar" class="bar-fill" style="width:42%"></div></div></div><div class="mt-4 grid grid-cols-2 gap-2"><div class="result-well"><p class="result-label">Needs · % of cart</p><p id="needsShare" class="metric tabular-nums text-emerald-200">81.0%</p></div><div class="result-well"><p class="result-label">Wants · % of cart</p><p id="wantsShare" class="metric tabular-nums">19.0%</p></div></div><div id="cartWarning" class="cooldown-card mt-4" role="status" hidden><p id="cartWarningText" class="text-xs font-extrabold text-rose-200">Check your cart</p></div></aside>
-        </div>
-      </section>
-      <section id="panel-life" class="tab-panel" role="tabpanel" aria-labelledby="tab-life" data-panel="life" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">1 · Hours of life</p><h2 class="section-heading">Work-time cost converter</h2></div>
-        <div class="suite-grid two"><article class="glass-panel rounded-2xl p-5 suite-grid"><div><label class="field-label" for="lifeName">Product name</label><input id="lifeName" class="input-control" value="Trendy Sneakers"></div><div class="suite-grid two"><div><label class="field-label" for="lifePrice">Product price · ₹</label><input id="lifePrice" class="input-control" type="number" min="0" value="3600"></div><div><label class="field-label" for="lifeIncome">Monthly income · ₹</label><input id="lifeIncome" class="input-control" type="number" min="0" value="30000"></div></div><div><label class="field-label" for="lifeHours">Hours worked per month</label><input id="lifeHours" class="input-control" type="number" min="1" value="160"></div><div class="flex flex-wrap gap-2"><button class="preset-chip" type="button" data-life-hours="40">Student 40h</button><button class="preset-chip" type="button" data-life-hours="80">Part-time 80h</button><button class="preset-chip" type="button" data-life-hours="160">Full-time 160h</button></div></article>
-        <aside class="glass-panel rounded-2xl p-5"><p class="eyebrow">The real effort</p><div class="suite-grid two mt-4"><div class="suite-well"><p class="result-label">Hourly value</p><p id="lifeHourly" class="suite-value text-emerald-200">₹187.50</p></div><div class="suite-well"><p class="result-label">Life hours</p><p id="lifeNeeded" class="suite-value">19h 12m</p></div></div><div class="mt-5"><div class="flex justify-between text-xs mb-2"><span id="lifeProduct">Trendy Sneakers</span><strong id="lifeDays" class="tabular-nums">2.4 workdays</strong></div><div class="time-track"><div id="lifeBar" class="time-fill" style="width:76%"></div></div></div><p id="lifePrompt" class="suite-verdict mt-5">Is this item worth 19h 12m of your life?</p></aside></div>
-      </section>
-      <section id="panel-cpu" class="tab-panel" role="tabpanel" data-panel="cpu" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">2 · Cost per use</p><h2 class="section-heading">Value estimator</h2></div>
-        <div class="suite-grid two"><article class="glass-panel rounded-2xl p-5"><div class="suite-grid two"><button id="cpuWant" class="preset-chip justify-center" type="button" aria-pressed="true">Want</button><button id="cpuNeed" class="preset-chip justify-center" type="button" aria-pressed="false">Need</button></div><div class="suite-grid two mt-4"><div><label class="field-label" for="cpuCost">Item cost · ₹</label><input id="cpuCost" class="input-control" type="number" min="0" value="2400"></div><div><label class="field-label" for="cpuUses">Estimated uses</label><input id="cpuUses" class="input-control" type="number" min="1" value="12"></div></div><div class="flex flex-wrap gap-2 mt-4"><button class="preset-chip" type="button" data-cpu-uses="1">1x Event</button><button class="preset-chip" type="button" data-cpu-uses="10">10x Seasonal</button><button class="preset-chip" type="button" data-cpu-uses="50">50x Monthly</button><button class="preset-chip" type="button" data-cpu-uses="365">365x Daily</button></div></article>
-        <aside class="glass-panel rounded-2xl p-5"><div class="suite-grid three"><div class="suite-well"><p class="result-label">Cost / use</p><p id="cpuPerUse" class="suite-value text-emerald-200">₹200.00</p></div><div class="suite-well"><p class="result-label">5-year value</p><p id="cpuFuture" class="suite-value">₹3,526.39</p></div><div class="suite-well"><p class="result-label">Verdict</p><p id="cpuVerdict" class="suite-value text-amber-300">Cool-down</p></div></div></aside></div>
-      </section>
-      <section id="panel-bundle" class="tab-panel" role="tabpanel" data-panel="bundle" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">3 · Combo myth buster</p><h2 class="section-heading">Bundle vs. single</h2></div>
-        <div class="suite-grid two"><article class="glass-panel rounded-2xl p-5"><div class="suite-grid two"><div><label class="field-label" for="bundleSingle">Single price · ₹</label><input id="bundleSingle" class="input-control" type="number" value="250"></div><div><label class="field-label" for="bundleDiscount">Single discount %</label><input id="bundleDiscount" class="input-control" type="number" value="10"></div></div><div class="suite-grid two mt-4"><button id="bundleOfferType" class="preset-chip justify-center" type="button" aria-pressed="true">Buy X, Get Y Free</button><button id="bundleComboType" class="preset-chip justify-center" type="button" aria-pressed="false">Festive Combo</button></div><div class="suite-grid three mt-4"><div><label class="field-label" for="bundlePaid">Paid X</label><input id="bundlePaid" class="input-control" type="number" value="2"></div><div><label class="field-label" for="bundleFree">Free Y</label><input id="bundleFree" class="input-control" type="number" value="1"></div><div><label class="field-label" for="bundleNeed">Need N</label><input id="bundleNeed" class="input-control" type="number" value="1"></div></div><div class="mt-4"><label class="field-label" for="bundleCombo">Combo total for N items · ₹</label><input id="bundleCombo" class="input-control" type="number" value="650"></div>
-              <div class="suite-grid two mt-4">
-                <div>
-                  <label class="field-label" for="bundleSingleFees">Delivery / fees if bought separately · ₹</label>
-                  <input id="bundleSingleFees" class="input-control" type="number" min="0" step="0.01" value="0">
-                </div>
-                <div>
-                  <label class="field-label" for="bundleBundleFees">Delivery / fees for the bundle · ₹</label>
-                  <input id="bundleBundleFees" class="input-control" type="number" min="0" step="0.01" value="0">
-                </div>
-              </div></article>
-        <aside class="glass-panel rounded-2xl p-5"><div class="suite-grid two"><div class="suite-well"><p class="result-label">Single unit</p><p id="bundleSingleUnit" class="suite-value">₹225.00</p></div><div class="suite-well"><p class="result-label">Bundle unit</p><p id="bundleUnit" class="suite-value text-emerald-200">₹166.67</p></div><div class="suite-well"><p class="result-label">Buy only needed</p><p id="bundleNeedCash" class="suite-value">₹225.00</p></div><div class="suite-well"><p class="result-label">Bundle outflow</p><p id="bundleCash" class="suite-value">₹500.00</p></div></div><p id="bundleVerdict" class="suite-verdict mt-5">True Saver</p></aside></div>
-      </section>
-      <section id="panel-split" class="tab-panel" role="tabpanel" data-panel="split" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">5 · Split-cart optimizer</p><h2 class="section-heading">Fair bank-offer split</h2></div>
-        <div class="suite-grid two"><article class="glass-panel rounded-2xl p-5"><div class="suite-grid two"><div><label class="field-label" for="splitYou">Your cart · ₹</label><input id="splitYou" class="input-control" type="number" value="3200"></div><div><label class="field-label" for="splitFriend">Friend cart · ₹</label><input id="splitFriend" class="input-control" type="number" value="2100"></div></div><div class="suite-grid two mt-4"><div><label class="field-label" for="splitThreshold">Minimum spend · ₹</label><input id="splitThreshold" class="input-control" type="number" value="5000"></div><div><label class="field-label" for="splitDiscount">Card discount · ₹</label><input id="splitDiscount" class="input-control" type="number" value="750"></div></div><div class="suite-grid two mt-4"><button id="splitProp" class="preset-chip justify-center" type="button" aria-pressed="true">Proportional</button><button id="splitEqual" class="preset-chip justify-center" type="button" aria-pressed="false">50 / 50</button></div>
-              <div class="suite-grid two mt-4">
-                <div>
-                  <label class="field-label" for="splitFreeShippingThreshold">Free-shipping threshold · ₹</label>
-                  <input id="splitFreeShippingThreshold" class="input-control" type="number" min="0" step="0.01" value="6000">
-                </div>
-                <div>
-                  <label class="field-label" for="splitShippingFee">Shipping fee below threshold · ₹</label>
-                  <input id="splitShippingFee" class="input-control" type="number" min="0" step="0.01" value="79">
-                </div>
-              </div></article>
-        <aside class="glass-panel rounded-2xl p-5"><p id="splitStatus" class="suite-verdict">Offer Unlocked!</p><div class="time-track mt-3"><div id="splitBar" class="time-fill" style="width:100%"></div></div><div class="suite-grid two mt-4"><div class="suite-well"><p class="result-label">Discount applied</p><p id="splitDiscountApplied" class="suite-value">₹750.00</p></div><div class="suite-well"><p class="result-label">Shipping on pooled order</p><p id="splitShipping" class="suite-value">₹0.00</p></div><div class="suite-well"><p class="result-label">Your share</p><p id="splitYourShare" class="suite-value">₹452.83</p></div><div class="suite-well"><p class="result-label">Friend share</p><p id="splitFriendShare" class="suite-value">₹297.17</p></div><div class="suite-well"><p class="result-label">You pay</p><p id="splitYouPay" class="suite-value">₹2,747.17</p></div><div class="suite-well"><p class="result-label">Friend pays</p><p id="splitFriendPay" class="suite-value">₹1,802.83</p></div></div><button id="splitCopy" class="action-button action-primary mt-4" type="button">Copy Split Bill for WhatsApp</button></aside></div>
-      </section>
-      <section id="panel-repair" class="tab-panel" role="tabpanel" data-panel="repair" hidden>
-        <div class="mb-5"><p class="eyebrow mb-2">6 · 50% rule</p><h2 class="section-heading">Repair vs. replace advisor</h2></div>
-        <div class="suite-grid two"><article class="glass-panel rounded-2xl p-5 suite-grid"><div><label class="field-label" for="repairName">Gadget / appliance</label><input id="repairName" class="input-control" value="Smartphone / Study Laptop"></div><div class="suite-grid two"><div><label class="field-label" for="repairCost">Repair cost · ₹</label><input id="repairCost" class="input-control" type="number" value="4500"></div><div><label class="field-label" for="repairNew">Replacement · ₹</label><input id="repairNew" class="input-control" type="number" value="18000"></div></div><div class="suite-grid two"><div><label class="field-label" for="repairAge">Current age (years)</label><input id="repairAge" class="input-control" type="number" value="2"></div><div><label class="field-label" for="repairLife">Expected lifespan (years)</label><input id="repairLife" class="input-control" type="number" value="4"></div></div></article>
-        <aside class="glass-panel rounded-2xl p-5"><div class="suite-grid two"><div class="suite-well"><p class="result-label">Repair / replace</p><p id="repairRatio" class="suite-value">25.0%</p></div><div class="suite-well"><p class="result-label">Remaining life</p><p id="repairRemaining" class="suite-value text-emerald-200">50.0%</p></div></div><p id="repairVerdict" class="suite-verdict mt-5">REPAIR IT — saves money and reduces e-waste.</p></aside></div>
-      </section>
-      <template id="reflectionTemplate">
-        <section class="reflection-box glass-panel mt-5 rounded-2xl p-4 sm:p-5" aria-labelledby="reflection-heading">
-          <div class="inspector-head">
-            <p class="eyebrow">Decision notes</p>
-            <button type="button" class="icon-button reflection-close" data-reflection-close aria-label="Close decision notes">
-              <svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            </button>
-          </div>
-          <p class="reflection-question mt-2 text-sm leading-6 text-zinc-200" data-reflection-question></p>
-          <label class="field-label mt-4" data-reflection-label>Your notes</label>
-          <textarea class="input-control reflection-input mt-2 min-h-24 w-full resize-y" data-reflection rows="3" maxlength="1200"></textarea>
-          <p class="mt-2 text-[.68rem] leading-5 text-zinc-500">Saved on this device when browser storage is available.</p>
-        </section>
-      </template>
-    </main>
-    <div id="documentationPanel" class="inspector-drawer" role="dialog" aria-modal="true" aria-labelledby="documentation-title" hidden>
-      <div class="inspector-head">
-        <div>
-          <p class="eyebrow mb-1">Reference</p>
-          <h2 id="documentation-title" class="display-font text-xl font-extrabold">Documentation &amp; references</h2>
-        </div>
-        <button type="button" id="documentationClose" class="icon-button inspector-close" aria-label="Close documentation">
-          <svg viewBox="0 0 20 20" class="h-4 w-4" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+<body>
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar" aria-label="Primary">
+      <a class="brand" href="#home" data-nav="home" aria-label="Pocketly home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 9h13a2 2 0 0 1 0 4H4"/><circle cx="15.5" cy="11" r=".6" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-text"><strong>Pocketly</strong><small>Personal finance</small></span>
+      </a>
+
+      <nav class="side-nav" aria-label="Sections">
+        <button type="button" class="nav-item" data-nav="home">
+          <span class="nav-icon" data-icon="home" aria-hidden="true"></span><span>Home</span>
         </button>
+        <button type="button" class="nav-item" data-nav="activity">
+          <span class="nav-icon" data-icon="activity" aria-hidden="true"></span><span>Activity &amp; Budgets</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="tools">
+          <span class="nav-icon" data-icon="tools" aria-hidden="true"></span><span>Tools &amp; Planning</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="assistant">
+          <span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Assistant</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="accounts">
+          <span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Accounts &amp; Security</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button type="button" class="ghost-btn theme-toggle" data-action="toggle-theme" aria-label="Toggle dark mode">
+          <span class="nav-icon" data-icon="moon" aria-hidden="true"></span><span data-theme-label>Dark mode</span>
+        </button>
+        <p class="privacy-note">Your data stays on this device. No bank credentials, no cloud sync.</p>
       </div>
-    <section class="learning-panel glass-panel mb-6 rounded-2xl p-5 sm:p-7" aria-labelledby="buying-guidance">
-      <div class="grid gap-5 lg:grid-cols-[1.15fr_.85fr] lg:items-start">
-        <div>
-          <p class="eyebrow mb-2">Compare before you buy</p>
-          <h2 id="buying-guidance" class="display-font text-xl font-extrabold leading-tight text-emerald-50 sm:text-2xl">Make confident buying decisions with clear cost and budget comparisons.</h2>
-          <ul class="learning-goals mt-4 grid gap-2 text-sm leading-6 text-zinc-300 sm:grid-cols-3">
-            <li>Compare the full cost, not just the sticker price.</li>
-            <li>Spot offer tricks, extra charges and pressure tactics.</li>
-            <li>Choose what fits your needs and budget.</li>
-          </ul>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span class="brand-mark mobile-brand" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 9h13a2 2 0 0 1 0 4H4"/></svg>
+          </span>
+          <div>
+            <h1 id="pageTitle">Home</h1>
+            <p id="pageSubtitle" class="page-subtitle"></p>
+          </div>
         </div>
-        <details class="how-to-panel rounded-2xl border border-emerald-100/10 bg-black/20 p-4">
-          <summary class="cursor-pointer font-bold text-emerald-100">Getting started</summary>
-          <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-zinc-300">
-            <li>Choose a tool that fits the shopping question you have.</li>
-            <li>Enter the prices, quantities or terms you want to compare.</li>
-            <li>Read the results, then check what details could change them.</li>
-            <li>Add a note and review your Pocketly report.</li>
-          </ol>
-        </details>
-      </div>
-      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100/10 pt-4">
-        <p class="disclaimer-note max-w-3xl text-xs leading-5 text-amber-100/85" role="note">Prices and offers are entered by you. This tool does not check live listings or merchant terms. Results are estimates for comparison, not financial advice.</p>
-        <a class="action-button action-secondary" href="#report">My Pocketly report</a>
-      </div>
-    </section>
-    <section class="reference-panel mb-6 grid gap-4 lg:grid-cols-2" aria-label="Consumer resources and references">
-      <details class="glass-panel rounded-2xl p-5">
-        <summary class="cursor-pointer font-bold text-emerald-100">References and credits</summary>
-        <div class="mt-4 space-y-5 text-sm leading-6 text-zinc-300">
-          <div>
-            <h2 class="eyebrow">Research cited in the tools</h2>
-            <ul class="mt-2 list-disc space-y-1 pl-5">
-              <li>Russo, J. E. (1977). The value of unit price information. <em>Journal of Marketing Research, 14</em>(2), 193–201.</li>
-              <li>Sprott, D. E., Manning, K. C., &amp; Miyazaki, A. D. (2003). Grocery price setting and quantity surcharges. <em>Journal of Marketing, 67</em>(3), 34–46.</li>
-              <li>Chen, H., Marmorstein, H., Tsiros, M., &amp; Rao, A. R. (2012). When more is less: The impact of base value neglect on consumer preferences for bonus packs over price discounts. <em>Journal of Marketing, 76</em>(4), 64–77.</li>
-              <li>Morwitz, V. G., Greenleaf, E. A., &amp; Johnson, E. J. (1998). Divide and prosper: Consumers' reactions to partitioned prices. <em>Journal of Marketing Research, 35</em>(4), 453–463.</li>
-              <li>Huber, J., Payne, J. W., &amp; Puto, C. (1982). Adding asymmetrically dominated alternatives: Violations of regularity and the similarity hypothesis. <em>Journal of Consumer Research, 9</em>(1), 90–98.</li>
-              <li>Mathur, A., Acar, G., Friedman, M. J., Lucherini, E., Mayer, J., Chetty, M., &amp; Narayanan, A. (2019). Dark patterns at scale: Findings from a crawl of 11K shopping websites. <em>Proceedings of the ACM on Human-Computer Interaction, 3</em>(CSCW), 1–32.</li>
-              <li>Central Consumer Protection Authority, Government of India (2023). <em>Guidelines for Prevention and Regulation of Dark Patterns, 2023</em>.</li>
-              <li>Thaler, R. (1985). Mental accounting and consumer choice. <em>Marketing Science, 4</em>(3), 199–214.</li>
-              <li>Frederick, S., Novemsky, N., Wang, J., Dhar, R., &amp; Heath, C. (2009). Opportunity cost neglect. <em>Journal of Consumer Research, 36</em>(4), 553–561.</li>
-              <li>Gourville, J. T., &amp; Koehler, J. J. (2004). <em>Downscaling: Understanding consumption decisions of the future</em>. Working paper, Harvard Business School.</li>
-              <li>Prelec, D., &amp; Loewenstein, G. (1998). The red and the black: Mental accounting of savings and debt. <em>Marketing Science, 17</em>(1), 4–28.</li>
-              <li>DellaVigna, S., &amp; Malmendier, U. (2006). Paying not to go to the gym. <em>American Economic Review, 96</em>(3), 694–719.</li>
-              <li>Heath, C., &amp; Soll, J. B. (1996). Mental budgeting and consumer decisions. <em>Journal of Consumer Research, 23</em>(1), 40–52.</li>
-            </ul>
-          </div>
-          <div>
-            <h2 class="eyebrow">Comparison formulas</h2>
-            <ul class="mt-2 list-disc space-y-1 pl-5">
-              <li>Unit price: net cost = sticker price × (1 − discount % ÷ 100) + delivery/hidden fees + add-ons + paid warranty plan; unit price = net cost ÷ quantity. Return/restocking fees and warranty months are shown separately and do not change today's cost.</li>
-              <li>Buy X get Y free: true discount = Y ÷ (X + Y); price per item = (X × price) ÷ (X + Y). Cashback = the smaller of bill × advertised rate and the cap.</li>
-              <li>Price-history check: real discount = (typical − current) ÷ typical × 100; claimed discount = (was − current) ÷ was × 100. A current price within ±3% of typical is “typical”; a “was” price more than 15% above typical is flagged as inflated. Fresh = checked 0–7 days ago, aging = 8–30 days, stale = 31+ days.</li>
-              <li>EMI: extra cost = processing fee + price × interest/GST % + cash discount given up; true total = price + extra; annualized estimate = ((total ÷ price)<sup>12 ÷ months</sup> − 1) × 100.</li>
-              <li>Pack-size change: unit-price hike = (new unit price − old unit price) ÷ old unit price × 100; quantity lost = (old quantity − new quantity) ÷ old quantity × 100.</li>
-              <li>Smart cart: total payable = items subtotal − card offer + shipping. The card offer applies only when the subtotal reaches its minimum and is capped at the subtotal; shipping is charged when the items subtotal is below the free-shipping threshold, tested before the card discount. Wants share uses item prices before discounts; over 30% is flagged.</li>
-              <li>Split cart: the offer unlocks when the combined cart reaches the minimum spend. Discount applied = the smaller of the entered discount and the combined cart; it is split proportionally or 50/50 (capped by each person's cart value). One shipping fee applies to the pooled order when the combined cart is below the free-shipping threshold and is split in proportion to cart values.</li>
-              <li>Bundle vs. single: cost for needed items = discounted single price × N needed + separate transaction fees; bundle outflow = bundle product cost + bundle fees. The bundle is a “True Saver” only if its outflow is no more than the needed-only cost.</li>
-              <li>Cost per use = purchase cost ÷ uses; a one-time growth illustration uses amount × (1 + 8%)<sup>5</sup>; a subscription illustration adds repeated payments at an assumed 8% yearly return. These are estimates, not promises.</li>
-              <li>Repair ratio = repair cost ÷ replacement price × 100; remaining life = (expected lifespan − age) ÷ expected lifespan × 100. Repair is suggested as a rule of thumb when the ratio is under 50% and remaining life is over 25%.</li>
-            </ul>
-          </div>
-          <div>
-            <h2 class="eyebrow">What these estimates cannot know</h2>
-            <ul class="mt-2 list-disc space-y-1 pl-5">
-              <li>Prices, sale history and “typical” or “90-day low” figures come from you, not live market data. Recheck them before buying.</li>
-              <li>Store policies on returns, restocking fees, warranty terms, offers and shipping can change; the app does not read merchant terms.</li>
-              <li>The 8% growth examples and the annualized EMI rate are teaching approximations, not predictions, APR quotes or financial advice.</li>
-              <li>For a school project, record the date you checked each price and test how sensitive the decision is to your assumptions.</li>
-            </ul>
-          </div>
-          <p>Consumer finance resources: <a class="reference-link" href="https://www.rbi.org.in/financialeducation/" target="_blank" rel="noopener noreferrer">RBI Financial Education</a> · <a class="reference-link" href="https://ncfe.org.in/" target="_blank" rel="noopener noreferrer">National Centre for Financial Education (NCFE)</a></p>
+        <div class="topbar-actions">
+          <button type="button" id="freshnessChip" class="freshness-chip" data-action="open-accounts" aria-live="polite"></button>
+          <button type="button" id="askPocketly" class="primary-btn ask-btn" data-action="open-drawer">
+            <span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Ask Pocketly</span>
+          </button>
         </div>
-      </details>
-      <details class="glass-panel rounded-2xl p-5">
-        <summary class="cursor-pointer font-bold text-emerald-100">Glossary</summary>
-        <dl class="glossary-list mt-4 space-y-3 text-sm leading-6">
-          <div><dt>APR</dt><dd>Annual Percentage Rate: a yearly way to express the cost of borrowing, including interest and some fees.</dd></div>
-          <div><dt>BNPL</dt><dd>Buy Now, Pay Later: get an item now and pay later, sometimes in instalments.</dd></div>
-          <div><dt>Cashback</dt><dd>Money returned after a purchase, often with conditions or a maximum limit.</dd></div>
-          <div><dt>EMI</dt><dd>Equated Monthly Instalment: a regular monthly payment toward a loan or purchase plan.</dd></div>
-          <div><dt>Impulse buying</dt><dd>Buying quickly without planning, often because of excitement or pressure.</dd></div>
-          <div><dt>Shrinkflation</dt><dd>When a product becomes smaller while its price stays the same or rises.</dd></div>
-          <div><dt>Unit price</dt><dd>The cost for one standard amount, such as one gram, litre or item.</dd></div>
-        </dl>
-      </details>
-    </section>
+      </header>
+
+      <main id="mainContent" class="main-content" tabindex="-1">
+        <section class="view" id="view-home" data-view="home" aria-labelledby="pageTitle">
+          <div id="homeContent"></div>
+        </section>
+
+        <section class="view" id="view-activity" data-view="activity" hidden aria-labelledby="pageTitle">
+          <div id="activityContent"></div>
+        </section>
+
+        <section class="view" id="view-tools" data-view="tools" hidden aria-labelledby="pageTitle">
+          <div id="toolsContent"></div>
+        </section>
+
+        <section class="view" id="view-assistant" data-view="assistant" hidden aria-labelledby="pageTitle">
+          <div class="assistant-layout">
+            <div class="assistant-chat card">
+              <div id="assistantMessages" class="message-list" role="log" aria-live="polite" aria-label="Conversation"></div>
+              <form class="composer" data-composer="view" autocomplete="off">
+                <label class="sr-only" for="assistantInputView">Message Pocketly Assistant</label>
+                <input id="assistantInputView" class="composer-input" name="message" type="text" placeholder="Ask about your spending, bills, goals…" maxlength="500">
+                <button type="submit" class="primary-btn send-btn" aria-label="Send message">
+                  <span class="nav-icon" data-icon="send" aria-hidden="true"></span>
+                </button>
+              </form>
+            </div>
+            <aside id="assistantRail" class="assistant-rail" aria-label="Assistant status"></aside>
+          </div>
+        </section>
+
+        <section class="view" id="view-accounts" data-view="accounts" hidden aria-labelledby="pageTitle">
+          <div id="accountsContent"></div>
+        </section>
+      </main>
+
+      <nav class="bottom-nav" aria-label="Sections">
+        <button type="button" class="bottom-item" data-nav="home"><span class="nav-icon" data-icon="home" aria-hidden="true"></span><span>Home</span></button>
+        <button type="button" class="bottom-item" data-nav="activity"><span class="nav-icon" data-icon="activity" aria-hidden="true"></span><span>Activity</span></button>
+        <button type="button" class="bottom-item" data-nav="tools"><span class="nav-icon" data-icon="tools" aria-hidden="true"></span><span>Tools</span></button>
+        <button type="button" class="bottom-item" data-nav="assistant"><span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Assistant</span></button>
+        <button type="button" class="bottom-item" data-nav="accounts"><span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Accounts</span></button>
+      </nav>
     </div>
-    <section id="report" class="report-panel glass-panel mb-6 rounded-2xl p-5 sm:p-7" aria-labelledby="report-title">
-      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p class="eyebrow mb-2">Your spending record</p>
-          <h2 id="report-title" class="display-font text-2xl font-extrabold text-emerald-50">My Pocketly report</h2>
-          <p class="muted mt-2 max-w-2xl text-sm leading-6">This report collects saved comparisons and notes. When browser storage is available, it stays on this device unless you print or save it.</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="printReportButton" class="action-button action-primary" type="button">Print / Save as PDF</button>
-          <button id="clearDataButton" class="action-button action-secondary" type="button">Clear my data</button>
-        </div>
-      </div>
-      <div id="reportEmpty" class="empty-state mt-5">
-        <span class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="h-5 w-5" fill="none"><path d="M5 19V9m7 10V5m7 14v-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
-        <p class="empty-state-title">No saved decisions yet</p>
-        <p class="empty-state-copy">Load a sample comparison or enter your own numbers. Saved results and decision notes will collect here, on this device.</p>
-        <button type="button" class="action-button action-secondary" data-empty-scenario="unit-online-local">Try a sample comparison</button>
-      </div>
-      <div id="reportEntries" class="mt-5 space-y-4" aria-live="polite"></div>
-    </section>
-    <section id="project-links" class="glass-panel mb-6 rounded-2xl p-5 sm:p-6" aria-labelledby="project-links-title">
-      <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        <div class="max-w-2xl">
-          <p class="eyebrow mb-2">Open project &amp; feedback</p>
-          <h2 id="project-links-title" class="display-font text-xl font-extrabold text-emerald-50 sm:text-2xl">Report a bug, request a feature or get the Android app</h2>
-          <p class="muted mt-2 text-sm leading-6">Pocketly is open source. These links open GitHub or the hosted web app in a new tab.</p>
-          <p class="mt-3 text-xs leading-5 text-zinc-400"><strong class="text-zinc-200">About Android:</strong> the Android app is a separate project built with Capacitor. It wraps the same local web files in an installable APK — it is not a Trusted Web Activity (TWA) pointing at the website, and it is not a native Java/Kotlin rewrite. Browser-only features such as installing the web app and the web service worker behave differently inside the APK.</p>
-        </div>
-        <ul class="project-link-list">
-          <li><a class="action-button action-secondary" href="https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer">Report a bug</a></li>
-          <li><a class="action-button action-secondary" href="https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=feature_request.yml" target="_blank" rel="noopener noreferrer">Request a feature</a></li>
-          <li><a class="action-button action-secondary" href="https://github.com/19sh0190-ux/pocketly-beta/issues" target="_blank" rel="noopener noreferrer">Browse issues</a></li>
-          <li><a class="action-button action-secondary" href="https://github.com/19sh0190-ux/pocketly-beta" target="_blank" rel="noopener noreferrer">Source on GitHub</a></li>
-          <li><a class="action-button action-primary" href="https://github.com/19sh0190-ux/pocketly-android" target="_blank" rel="noopener noreferrer">Pocketly Android repo</a></li>
-        </ul>
-      </div>
-      <p class="mt-4 border-t border-emerald-100/10 pt-3 text-[.68rem] leading-5 text-zinc-500">Live web app: <a class="reference-link" href="https://19sh0190-ux.github.io/pocketly-beta/" target="_blank" rel="noopener noreferrer">19sh0190-ux.github.io/pocketly-beta</a>. Bug and feature links open the issue forms in this repository.</p>
-    </section>
-    <footer class="footer-line mt-5 flex flex-col items-center justify-between gap-2 py-5 text-center text-[.64rem] sm:flex-row sm:text-left">
-<span>Shopping, budgeting &amp; value tools · Learning estimates, not financial advice</span><span class="text-zinc-600">Think clearly. Spend intentionally.</span></footer>
   </div>
+
+  <div class="drawer" id="assistantDrawer" hidden>
+    <div class="drawer-backdrop" data-action="close-drawer"></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Pocketly Assistant">
+      <header class="drawer-head">
+        <div>
+          <p class="eyebrow">On-device assistant</p>
+          <h2>Ask Pocketly</h2>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close assistant">
+          <span class="nav-icon" data-icon="close" aria-hidden="true"></span>
+        </button>
+      </header>
+      <div id="drawerMessages" class="message-list" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <form class="composer" data-composer="drawer" autocomplete="off">
+        <label class="sr-only" for="assistantInputDrawer">Message Pocketly Assistant</label>
+        <input id="assistantInputDrawer" class="composer-input" name="message" type="text" placeholder="Ask about your spending, bills, goals…" maxlength="500">
+        <button type="submit" class="primary-btn send-btn" aria-label="Send message">
+          <span class="nav-icon" data-icon="send" aria-hidden="true"></span>
+        </button>
+      </form>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="modalRoot"></div>
+
+  <noscript>
+    <p class="noscript">Pocketly needs JavaScript to calculate your finances on this device.</p>
+  </noscript>
 </body>
 </html>

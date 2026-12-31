@@ -1,12 +1,12 @@
 {
-  "name": "Pocketly",
+  "name": "Pocketly — Personal finance workspace",
   "short_name": "Pocketly",
-  "description": "Everyday shopping and budgeting tools for smarter buying decisions.",
+  "description": "A calm, offline-first finance workspace: spending, budgets, goals, bills and a transparent on-device assistant.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0c0b09",
-  "theme_color": "#0c0b09",
+  "background_color": "#f6f3ec",
+  "theme_color": "#f6f3ec",
   "icons": [
     {
       "src": "./icon.svg?v=gold",

@@ -2,7 +2,7 @@
   "name": "pocketly-beta",
   "version": "1.1.0",
   "private": true,
-  "description": "Pocketly: offline-first shopping and budgeting calculators with plain-language rules and hand-checked tests.",
+  "description": "Pocketly: an offline-first personal finance workspace with deterministic planning tools and a transparent on-device assistant.",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "build:css": "tailwindcss -c tailwind.config.cjs -i tailwind.input.css -o tailwind.css --minify"

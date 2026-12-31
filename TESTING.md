@@ -1,10 +1,5 @@
 # Testing Pocketly
 
-Pocketly uses two layers of checks:
-
-- **Pure math tests** in `tests/core.test.mjs` call `core.js` directly and compare results with numbers worked out by hand.
-- **Page tests** in `tests/app.test.mjs` load the real `index.html` in jsdom with `core.js` and `app.js`, then check what a user would actually see in the DOM.
-
 Run everything with:
 
 ```powershell
@@ -12,241 +7,109 @@ npm install
 npm test
 ```
 
-The current suite contains **28 tests** (23 pure-logic tests and 5 page-level tests). Every sample scenario is also exercised by the page test.
+The app tests pin the clock with `window.__POCKETLY_NOW__ = "2026-12-31T10:00:00.000Z"`, and the unit tests use the same instant, so all figures below are reproducible. The demo snapshot is seeded for today = **31 December 2026**; on another day the same rules apply to the generated dates and totals may differ.
 
-## Worked scenarios
+## Automated suites
 
-Amounts use Indian rupees (₹). "App output" is the exact text rendered by the current app; the automated tests assert these strings.
+| File | What it covers |
+| --- | --- |
+| `tests/finance.test.mjs` | Seed balances and category sums, date arithmetic, freshness at 8 minutes vs 74 hours, storage round-trip and corruption recovery |
+| `tests/tools.test.mjs` | Tool schemas, all read tools and planners, proposal purity, apply/undo, conflict guard, validation errors |
+| `tests/assistant.test.mjs` | Routing, parsing, multi-turn tasks, confirmation lifecycle, permissions, stale/missing data, no fabricated numbers |
+| `tests/app.test.mjs` | jsdom boot of the real `index.html`, navigation, filtering, inline recategorisation, budget modal, assistant drawer and view, confirmation/edit/cancel/undo, reload persistence, sync, reset, theme, tools forms, XSS |
+| `tests/core.test.mjs` | The original 23 shopping-calculator checks (untouched) |
 
-### 1. Unit price: delivery fee flips the winner
+## Worked examples (31 December 2026)
 
-**Preset:** `1 · Unit price — delivery, warranty plan and return fee`
+### 1. Monthly spending summary
 
-| Input | Option A — CloudMart | Option B — Corner Store |
-| --- | ---: | ---: |
-| Sticker price | ₹159.00 | ₹180.00 |
-| Discount | 10% | 0% |
-| Delivery / hidden fees | ₹39.00 | ₹0.00 |
-| Quantity | 1 piece | 1 piece |
-| Add-ons + warranty plan | ₹0.00 | ₹0.00 |
-| Return / restocking fee | ₹49.00 | ₹0.00 |
-| Warranty | 6 months | 12 months |
+Ask: **"What's my spending this month?"**
 
-**Hand check**
+- Income ₹1,37,000 (salary ₹1,25,000 + freelance ₹12,000); expenses ₹65,198; net ₹71,802; savings rate 52.4%.
+- Previous month expenses ₹63,912, so spending is up ₹1,286 (+2.0%).
+- Budget total ₹78,500; spent ₹65,198; remaining ₹13,302; only Dining is over limit.
+- Hand check: `137000 − 65198 = 71802`; `71802 / 137000 = 52.4%`; `78500 − 65198 = 13302`.
 
-- A after discount: 159 × 0.90 = ₹143.10
-- A net cost: 143.10 + 39 = **₹182.10** → ₹182.1000 per piece
-- B net cost: **₹180.00** → ₹180.0000 per piece
-- B saves 182.10 − 180.00 = ₹2.10 per piece, or ₹210.00 per 100 pieces (2.10 ÷ 182.10 = 1.15%, shown as 1.2%)
-- The ₹49 return fee is a *possible future* cost only, so it is disclosed but not added to today's cost.
+### 2. Dining anomaly
 
-**App output**
+Ask: **"Where did my dining spend jump?"**
 
-- Winner: `Corner Store wins at ₹180.0000 per piece.`
-- Saving: `1.2% lower per unit · ₹210.00 saved per 100 pcs`
-- Net cost A / B: `₹182.10` / `₹180.00`
-- Note A: `+ ₹39.00 delivery/hidden fees · Return/restocking fee ₹49.00 · 6 months warranty`
+- Dining this month ₹7,180 across 6 transactions; last month ₹5,050; change +₹2,130 (+42.2%).
+- Budget ₹6,000 → over by ₹1,180 (119.7% used).
+- Largest charges: Toit Brewpub ₹3,850 (12 Dec), Swiggy ₹910 (27 Dec), Swiggy ₹780 (5 Dec).
 
-### 2. Price history: inflated "was" price and an aging check
+### 3. Safe to spend and safe to save
 
-**Preset:** `2 · Offer decoder — inflated 'was' price + capped cashback`
+Ask: **"How much can I safely save this month?"**
 
-**Inputs:** price now ₹1,899; "was" price ₹2,499; typical price ₹1,999; recent low ₹1,799; price checked on 2026-12-17; today 2026-12-29 (12 days later).
+- Checking balance ₹84,250.
+- Bills due in the next 14 days: 9 bills totalling ₹58,606 (Rent ₹28,000 first, 1 Jan).
+- Cash buffer ₹10,000.
+- Safe to spend = `84250 − 58606 − 10000 = 15644`.
+- Monthly surplus is ₹71,802, but near-term bills cap safe to save at **₹15,644**.
 
-**Hand check**
+### 4. Upcoming bills
 
-- Claimed discount: (2,499 − 1,899) ÷ 2,499 = 24.0%
-- Real discount vs. typical: (1,999 − 1,899) ÷ 1,999 = **5.0% below typical** — more than 3% below, so it is a modest deal.
-- "Was" premium: (2,499 − 1,999) ÷ 1,999 = 25.0%, above the 15% inflation threshold → **inflated "was" price**.
-- Gap above the recent low: (1,899 − 1,799) ÷ 1,799 = 5.6%, so it is not at the low.
-- Check is 12 days old: 8–30 days = **AGING — RECHECK**.
+Ask: **"What bills are due in the next 14 days?"**
 
-**App output**
+- 9 bills, ₹58,606: Rent 28,000; Cult.fit 1,999; Airtel 999; Netflix 649; Axis card 18,740; Society 2,500; Bajaj EMI 3,200; Spotify 119; Insurance 2,400.
+- One item (Axis card) is not on autopay.
+- Next 30 days: 11 bills, ₹60,180 (adds iCloud ₹75 and Amazon Prime ₹1,499).
 
-- `MODEST DEAL · INFLATED 'WAS' PRICE`
-- Claimed discount: `24.0%`
-- Real discount: `5.0%`
-- vs. low: `5.6% above low`
-- Freshness: `AGING — RECHECK · Checked 12 days ago. A price can change within a month.`
-- Advice: `It is 5.0% below typical, but the crossed-out price is 25.0% above typical. Treat it as a modest deal, not the huge discount advertised.`
+### 5. Recurring bills and price rises
 
-The same preset also shows BOGO: buy 2 get 1 free at ₹60 → 33.3% discount, ₹40.00 per item; and capped cashback: 20% of ₹2,500 capped at ₹200 → ₹200 actual (8.0%), payable ₹2,300.00.
+Ask: **"Show my recurring bills and subscriptions"**
 
-**Freshness boundary tests**
+- 11 active bills + 1 detected from transactions (BESCOM) = 12 active items.
+- Monthly equivalent ₹60,645.92; annual equivalent ₹7,27,751.
+- Price increases: Netflix ₹499 → ₹649 (+₹150, +30.1%); BESCOM ₹1,700 → ₹1,840 (+₹140, +8.2%).
+- Amazon Prime ₹1,499 yearly is shown as ₹124.92/month.
 
-| Last checked (today = 2026-12-29) | Days old | App label |
-| --- | ---: | --- |
-| 2026-12-22 | 7 | `FRESH` |
-| 2026-12-21 | 8 | `AGING — RECHECK` |
-| 2026-11-29 | 30 | `AGING — RECHECK` |
-| 2026-11-28 | 31 | `STALE — RECHECK` |
-| blank or impossible date | — | `NOT DATED` |
-| 2026-12-30 | future | `CHECK DATE` |
+### 6. Budget change with confirmation and undo
 
-### 3. Smart cart: card-offer minimum, free shipping and budget
+Ask: **"Set my dining budget to 8000"**
 
-**Preset:** `8 · Smart cart — over-budget cart with a card offer and shipping rule`
+- Before: ₹6,000/month. After: ₹8,000/month. A confirmation card appears; the budget is still ₹6,000 in storage.
+- Press **Confirm** → Dining limit is ₹8,000 and the card becomes Confirmed with an **Undo** button.
+- Press **Undo** → limit returns to ₹6,000.
+- **Edit** cancels the preview, reopens the task and asks for the new limit again. **Cancel** marks the proposal cancelled without touching data.
+- Sending **"Set my dining budget"** alone asks for the limit and stores the task; replying **"8000"** produces the card. The task survives a reload.
 
-**Inputs:** budget ₹2,000; free shipping at ₹999; shipping fee ₹79; card offer minimum ₹2,000; card discount ₹150.
+### 7. Recategorise a transaction
 
-| Item | Price | Type |
-| --- | ---: | --- |
-| School supplies | ₹650 | Need |
-| Vegetables | ₹200 | Need |
-| Headphones | ₹1,499 | Want |
-| Treat snack | ₹200 | Want |
+Ask: **"Move the Toit payment to Entertainment"**
 
-**Hand check**
+- Two Toit charges match: ₹3,850 on 12 Dec and ₹2,880 on 12 Nov. The assistant lists both and stores the candidates in the task.
+- Reply **"1"** (or "the 2880 one") to pick one and produce a confirmation card: Dining → Entertainment.
+- After confirming the 12 Dec charge, Dining becomes `7180 − 3850 = 3330` and Entertainment becomes `1500 + 3850 = 5350`.
 
-- Subtotal: 650 + 200 + 1,499 + 200 = **₹2,549**
-- Needs: 650 + 200 = ₹850 → 850 ÷ 2,549 = 33.3%
-- Wants: 1,499 + 200 = ₹1,699 → 1,699 ÷ 2,549 = **66.7%**
-- Card offer: subtotal ₹2,549 ≥ minimum ₹2,000 → discount = **₹150**
-- Shipping: subtotal ₹2,549 ≥ free-shipping threshold ₹999 → **₹0** (threshold is checked before the card discount)
-- Payable: 2,549 − 150 + 0 = **₹2,399**
-- Budget remaining: 2,000 − 2,399 = **−₹399** → over budget AND wants are over 30% → high alert
+### 8. Goals, savings and debt
 
-**App output**
+- **"Am I on track for my goals?"** — 0 of 3 goals on track. Emergency Fund: ₹1,85,000 of ₹3,00,000, projected short by ₹35,923.42, needs ₹17,907/month. Japan Trip: short ₹14,935.47, needs ₹9,208/month. New MacBook: short ₹10,770.21, needs ₹7,993/month.
+- **"Create a goal for a bike 120000 by Dec 2027"** — target date 20 Dec 2027 (12 months), monthly plan ₹9,706 at 6.5% annual return. Confirming adds a 4th goal; undo removes it.
+- **"How much should I save monthly to reach 500000 in 24 months?"** — ₹19,565/month at 6.5% annual return.
+- **"How long will it take to pay off my debts?"** — minimums ₹4,700/month clear ₹82,740 in 21 months (around 30 Sept 2028) with ₹15,409.62 interest. Paying ₹7,700/month clears it in 12 months with ₹7,598.97 interest, saving 9 months and ₹7,810.65.
 
-- Items subtotal: `₹2,549.00`
-- Card offer: `₹150.00`
-- Shipping: `₹0.00`
-- Payable: `₹2,399.00`
-- Budget remaining: `-₹399.00`
-- Needs / wants share: `33.3%` / `66.7%`
-- Status: `OVER BUDGET`
-- Warning: `Over budget and wants exceed 30% of your cart. Pause and remove an item or revisit your target.`
+### 9. What-if modelling
 
-The logic is also tested for the opposite case: a ₹500 cart below a ₹1,000 offer minimum gets no discount and pays ₹79 shipping (₹579 total).
+- **"What if I cut dining by 20%?"** — reduces monthly expenses by ₹1,436; ending balance after 12 months is ₹10,96,806 vs ₹10,79,574 on the current path, a gain of ₹17,232.
+- **"What if I spend 40000 on a holiday?"** — ending balance is ₹40,000 lower.
+- **"What if I get a 10% raise?"** — monthly income rises to ₹1,50,700; 12-month difference +₹1,64,400.
 
-### 4. Split cart: bank offer unlocked, proportional discount and shipping
+### 10. Reminder, rule and permissions
 
-**Preset:** `12 · Split cart — bank offer, proportional discount and shipping`
+- **"Remind me 3 days before Netflix"** — card shows 2 days → 3 days; confirm updates `bill_netflix`, undo restores 2.
+- **"Turn off round-up"** — card shows On → Off for the round-up rule; undo restores it. "Disable the shopping pause rule" replies that it is already off; "Turn on the shopping pause rule" proposes enabling it.
+- Turning off **read → transactions** in Accounts & Security makes "What's my spending this month?" reply with a permission denial and an Accounts & Security chip; turning off **write → budgets** stops budget proposals from being created.
+- Stale data (synced more than 48 hours ago) adds a warning callout at the end of calculator answers saying how old the data is.
 
-**Inputs:** your cart ₹3,200; friend's cart ₹2,100; offer unlocks at ₹5,000; discount ₹750; proportional split; free shipping at ₹6,000; shipping fee ₹79.
+## Manual smoke checklist
 
-**Hand check**
-
-- Combined cart: 3,200 + 2,100 = ₹5,300 ≥ ₹5,000 → **offer unlocked**
-- Your discount: 750 × 3,200 ÷ 5,300 = **₹452.83**
-- Friend's discount: 750 × 2,100 ÷ 5,300 = **₹297.17** (sum = ₹750.00)
-- Combined cart is below ₹6,000 → shipping **₹79.00** charged once
-- Your shipping share: 79 × 3,200 ÷ 5,300 = **₹47.70**
-- Friend's shipping share: 79 × 2,100 ÷ 5,300 = **₹31.30**
-- You pay: 3,200 − 452.83 + 47.70 = **₹2,794.87**
-- Friend pays: 2,100 − 297.17 + 31.30 = **₹1,834.13**
-- Check: 2,794.87 + 1,834.13 = ₹4,629.00 = 5,300 − 750 + 79 ✓
-
-**App output**
-
-- `Offer Unlocked! · Combined cart ₹5,300.00`
-- Discount applied: `₹750.00`
-- Your share / friend's share: `₹452.83` / `₹297.17`
-- Shipping: `₹79.00`
-- You pay / friend pays: `₹2,794.87` / `₹1,834.13`
-
-**50/50 variant:** choosing the 50/50 split gives each a ₹375.00 discount, so you pay ₹2,872.70 and your friend pays ₹1,756.30 (shipping still proportional). If the free-shipping threshold is lowered to ₹5,000, shipping becomes ₹0.00 and the payments become ₹2,825.00 and ₹1,725.00.
-
-### 5. Bundle vs. single: "buy 2 get 1 free" when you need one
-
-**Preset:** `11 · Bundle check — buy 2 get 1 free when you need only one`
-
-**Inputs:** single item ₹250 with a 10% single-item discount; offer type "buy X get Y free" with 2 paid and 1 free; you need 1; combo price ₹650 (not used while the buy-more offer is selected); no fees on either side.
-
-**Hand check**
-
-- Discounted single price: 250 × 0.90 = **₹225.00**
-- Cash needed for the single item: **₹225.00**
-- Bundle product cost: 2 paid × ₹250 = **₹500.00**
-- Bundle unit price: 500 ÷ 3 = **₹166.67** per item — looks cheaper per item, but…
-- If you only need one, the bundle requires **₹500.00** cash: 500 − 225 = **−₹275.00** worse, and two items are unwanted.
-- Verdict: **Overbuying Myth**.
-
-**App output**
-
-- Single per item: `₹225.00`
-- Bundle unit: `₹166.67`
-- Cash for what you need: `₹225.00`
-- Bundle cash needed: `₹500.00`
-- Verdict: `Overbuying Myth — you spend more for items you may not need`
-
-**Fee variant:** adding ₹300 of separate delivery fees to the single purchase changes its cash cost to ₹525.00, so the ₹500.00 bundle becomes a `True Saver` by ₹25.00. This is covered by the page test.
-
-### 6. EMI: six-month plan with processing fee, percentage charges and lost cash discount
-
-**Preset:** `6 · EMI decoder — six-month plan with fees and lost cash discount`
-
-**Inputs:** product price ₹30,000; tenure 6 months; processing fee ₹499; interest/GST charges 1% of price; cash discount given up ₹1,500.
-
-**Hand check**
-
-- Percentage charges: 1% × 30,000 = ₹300
-- Extra cost: 499 + 300 + 1,500 = **₹2,299.00**
-- True total: 30,000 + 2,299 = **₹32,299.00**
-- Teaching annualized rate: (32,299 ÷ 30,000)^(12 ÷ 6) − 1 = 1.076664^2 − 1 = **15.91%**, shown rounded to **15.9%**
-
-**App output**
-
-- True total: `₹32,299.00`
-- Extra cost: `₹2,299.00`
-- Annual rate: `15.9%`
-
-This annual figure is a teaching comparison based on total cost over the tenure; it is **not** a lender's APR and does not model reducing-balance interest. The Documentation panel states this limit.
-
-### 7. Shrinkflation: 500 g pack becomes 450 g for the same ₹100
-
-**Preset:** `5 · Shrinkflation — 500 g to 450 g at the same price`
-
-**Inputs:** old pack 500 g for ₹100; new pack 450 g for ₹100.
-
-**Hand check**
-
-- Old unit price: 100 ÷ 500 = **₹0.2000 per g**
-- New unit price: 100 ÷ 450 = **₹0.2222 per g**
-- Quantity lost: (500 − 450) ÷ 500 = **10.0%**
-- Hidden unit-price rise: (0.2222 − 0.20) ÷ 0.20 = **11.1%**
-
-**App output**
-
-- Old unit price: `₹0.2000 / g`
-- New unit price: `₹0.2222 / g`
-- Quantity lost: `10.0%`
-- Hidden unit-price hike: `11.1%`
-- Alert: `Stealth inflation alert · less product for the same-or-higher price`
-
-## All 13 sample scenarios
-
-The page test selects every preset and checks the tool opens with these results:
-
-| Preset key | Tool | Key checked outputs |
-| --- | --- | --- |
-| `unit-online-local` | Unit price | Corner Store wins at ₹180.0000/piece; ₹182.10 net for CloudMart |
-| `offers-was-now` | Offers | BOGO 33.3% / ₹40.00; cashback ₹200.00 / 8.0%; price-history verdict `MODEST DEAL · INFLATED 'WAS' PRICE` |
-| `traps-high` | Trap scanner | `3 / 6` tactics; `HIGH ALERT · 24-HOUR PAUSE` |
-| `value-want` | Need vs. want | ₹120.00 per use; 8% illustration future value ₹3,526.39 |
-| `shrink-snack` | Shrinkflation | 10.0% quantity lost; 11.1% hidden unit-price hike |
-| `emi-six-month` | EMI decoder | True total ₹32,299.00; extra ₹2,299.00; 15.9% annual rate |
-| `subscriptions-gaming` | Subscriptions | ₹149/month → ₹1,788.00 per year, ₹8,940.00 over 5 years, ₹26,838.52 forgone growth |
-| `cart-over-budget` | Smart cart | Subtotal ₹2,549.00; offer ₹150.00; shipping ₹0.00; payable ₹2,399.00; wants 66.7% |
-| `life-sneakers` | Work-time cost | ₹187.50/hour → 19h 12m (2.4 workdays) for ₹3,600 |
-| `cpu-want` | Cost per use | ₹200.00 per use; future value ₹3,526.39; `24-Hour Cool-Down` |
-| `bundle-overbuy` | Bundle vs. single | Single ₹225.00; bundle unit ₹166.67; bundle cash ₹500.00; `Overbuying Myth` |
-| `split-bank-offer` | Split cart | Discounts ₹452.83 / ₹297.17; shipping ₹79.00; pay ₹2,794.87 / ₹1,834.13 |
-| `repair-laptop` | Repair vs. replace | Repair ratio 25.0%; remaining life 50.0%; `REPAIR IT — saves money and reduces e-waste.` |
-
-## What the page tests also cover
-
-- No Google Fonts or Tailwind CDN links remain in `index.html`; stylesheet and script references are local; fonts are self-hosted.
-- Each new control has a unique ID, and no `TODO` placeholders remain.
-- Live edits update the price-history verdict (including future/missing dates), cart offer/shipping/rules, bundle fees and a 50/50 split with free shipping.
-- **Decision notes** save to local storage, appear in the report, and are removed by **Clear my data**.
-- Theme switching, documentation references, and feedback/Android links point to the correct `pocketly-beta` and `pocketly-android` destinations.
-- **Install app → standalone download** embeds `tailwind.css`, `styles.css`, `core.js` and `app.js` into `Pocketly-Standalone.html`, adds the manifest and reports success.
-
-## Manual smoke test
-
-1. Open the site (or serve the folder locally) in a fresh private window.
-2. In DevTools → Network, confirm there are no requests to `fonts.googleapis.com`, `fonts.gstatic.com` or `cdn.tailwindcss.com`; all app requests are same-origin.
-3. Choose each sample scenario from the top selector and confirm the matching tool opens and the toast names the preset.
-4. Reload with the network set to Offline after one successful load; the app should still open with styling and fonts.
-5. Toggle the theme, add a decision note, print/save the report, and use **Clear my data** to confirm saved state resets.
+1. Open the app over `http://localhost` (not `file://`) and confirm Home shows ₹1,35,210 net available and the freshness chip.
+2. Navigate all five sections via sidebar and, on a narrow window, the bottom nav.
+3. In Activity & Budgets, search "swiggy", filter by category, change a category inline and undo from the toast.
+4. Adjust a budget from the Budgets tab, then undo from the toast.
+5. Ask a question from the top-bar drawer; confirm chips, charts/tables and the “Verified with 1 tool” trace render.
+6. Make a change through the assistant; confirm, undo and reload to check persistence.
+7. Toggle dark mode, reload, and reset demo data from Accounts & Security.
+8. Disable network after first load and reload to verify the service worker serves the new cache (`pocketly-v5`).

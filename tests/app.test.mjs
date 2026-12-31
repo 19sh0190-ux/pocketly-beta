@@ -5,458 +5,558 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const html = read("index.html");
-const coreSource = read("core.js");
-const appSource = read("app.js");
-const escapeForInlineScript = (source) => source.replace(/<\/script/gi, "<\\/script");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HTML = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+const SCRIPTS = ["finance.js", "tools.js", "assistant.js", "app.js"].map((name) => ({
+  name,
+  code: fs.readFileSync(path.join(ROOT, name), "utf8")
+}));
+const NOW = "2026-12-31T10:00:00.000Z";
+const STORAGE_KEY = "pocketly.finance.v2";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function boot(t) {
-  const inlined = html
-    .replace('<script src="./core.js" defer></script>', `<script>${escapeForInlineScript(coreSource)}</script>`)
-    .replace('<script src="./app.js" defer></script>', `<script>${escapeForInlineScript(appSource)}</script>`);
-  const dom = new JSDOM(inlined, {
-    url: "https://pocketly.test/",
-    runScripts: "dangerously",
-    pretendToBeVisual: true,
-    beforeParse(window) {
-      window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {};
-      window.print = () => {};
-    }
-  });
-  t.after(() => dom.window.close());
+async function createApp(options = {}) {
+  const dom = new JSDOM(HTML, { url: "https://pocketly.test/", runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
+  window.__POCKETLY_NOW__ = options.now || NOW;
+  window.scrollTo = () => {};
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  if (options.storage) {
+    Object.entries(options.storage).forEach(([key, value]) => window.localStorage.setItem(key, value));
+  }
+  const errors = [];
+  window.addEventListener("error", (event) => errors.push(event.error || event.message));
+  for (const script of SCRIPTS) window.eval(script.code);
   const { document } = window;
-  for (let i = 0; i < 100; i += 1) {
-    if (document.body.getAttribute("aria-busy") === "false") break;
-    await sleep(10);
+  const started = Date.now();
+  while (!(window.PocketlyApp && window.PocketlyApp.getState().data) && Date.now() - started < 2000) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  await sleep(0);
-  return { dom, window, document };
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { dom, window, document, errors };
 }
 
-function fireInput(window, element, value) {
-  element.value = String(value);
-  element.dispatchEvent(new window.Event("input", { bubbles: true }));
+function submit(window, form, text) {
+  const input = form.querySelector(".composer-input");
+  input.value = text;
+  form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
 }
 
-function selectScenario(window, document, key) {
-  const select = document.getElementById("scenarioSelect");
-  select.value = key;
+function click(window, node) {
+  assert.ok(node, "expected a node to click");
+  node.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function askInDrawer(app, text) {
+  const { window, document } = app;
+  const open = document.querySelector('#askPocketly');
+  if (document.querySelector("#assistantDrawer").hidden) click(window, open);
+  submit(window, document.querySelector('form[data-composer="drawer"]'), text);
+}
+
+const appText = (app) => app.document.querySelector("#appShell").textContent;
+
+function dumpStorage(window) {
+  const dump = {};
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    dump[key] = window.localStorage.getItem(key);
+  }
+  return dump;
+}
+
+test("boot renders the home dashboard with verified totals, freshness and no runtime errors", async () => {
+  const app = await createApp();
+  const { document, window, errors } = app;
+  assert.deepEqual(errors, []);
+  assert.equal(document.body.getAttribute("aria-busy"), "false");
+  assert.equal(document.querySelector("#pageTitle").textContent, "Home");
+  assert.equal(document.querySelector("#view-home").hidden, false);
+  assert.equal(document.querySelector("#view-activity").hidden, true);
+  assert.equal(document.querySelector(".nav-item[data-nav='home']").getAttribute("aria-current"), "page");
+
+  const text = document.querySelector("#homeContent").textContent;
+  assert.match(text, /₹1,35,210/);
+  assert.match(text, /₹2,17,950/);
+  assert.match(text, /₹82,740/);
+  assert.match(text, /₹15,644/);
+  assert.match(text, /₹65,198/);
+  assert.match(text, /₹1,37,000/);
+  assert.match(text, /52\.4% savings rate/);
+  assert.match(text, /Dining is over budget/);
+  assert.match(text, /Netflix costs more than before/);
+  assert.match(text, /Emergency Fund/);
+  assert.match(text, /Rent/);
+  assert.equal(document.querySelector("#freshnessChip").textContent, "Synced · 8 min ago");
+  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), false);
+  assert.match(document.querySelector("#homeContent .hero-amount").textContent, /₹1,35,210/);
+
+  // Icons hydrated from static marker spans into inline SVG.
+  assert.ok(document.querySelector("[data-icon='home'] svg"));
+  assert.ok(document.querySelector(".theme-toggle [data-icon] svg"));
+
+  // Conversation renders in both mounts and the drawer starts closed.
+  assert.equal(document.querySelector("#assistantDrawer").hidden, true);
+  assert.equal(document.querySelectorAll("#drawerMessages .msg").length, document.querySelectorAll("#assistantMessages .msg").length);
+  assert.ok(document.querySelectorAll("#drawerMessages .msg").length >= 1);
+  assert.deepEqual(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+});
+
+test("navigation switches views, updates titles and hides other sections", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='activity']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Activity & Budgets");
+  assert.equal(document.querySelector("#view-activity").hidden, false);
+  assert.equal(document.querySelector("#view-home").hidden, true);
+  assert.equal(window.location.hash, "#activity");
+
+  click(window, document.querySelector(".side-nav [data-nav='tools']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Tools & Planning");
+  assert.equal(document.querySelector("#view-tools").hidden, false);
+
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Accounts & Security");
+  assert.match(document.querySelector("#accountsContent").textContent, /Salary Account/);
+  assert.match(document.querySelector("#accountsContent").textContent, /Assistant permissions/);
+
+  const dump = dumpStorage(window);
+  const fresh = await createApp({ now: "2027-01-03T10:00:00.000Z", storage: dump });
+  assert.match(fresh.document.querySelector("#freshnessChip").textContent, /^Data stale · /);
+  assert.equal(fresh.document.querySelector("#freshnessChip").classList.contains("is-stale"), true);
+});
+
+test("transactions view lists activity, filters, and recategorises inline with undo", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='activity']"));
+  const countLabel = () => document.querySelector("#txCountLabel").textContent;
+  assert.match(countLabel(), /^6[0-9] transactions$/);
+  assert.match(document.querySelector("#activityContent").textContent, /Toit Brewpub/);
+
+  const search = document.querySelector("#txSearchInput");
+  search.value = "swiggy";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(countLabel(), "3 transactions");
+  assert.ok(Array.from(document.querySelectorAll("#txListContainer .tx-merchant")).every((node) => /Swiggy/.test(node.textContent)));
+
+  search.value = "zzzz-no-match";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(countLabel(), "0 transactions");
+  assert.match(document.querySelector("#txListContainer").textContent, /No matching transactions/);
+  click(window, document.querySelector("[data-action='clear-tx-filters']"));
+  assert.match(countLabel(), /^6[0-9] transactions$/);
+
+  // Category filter + type filter.
+  const catSelect = document.querySelector("#txCategoryFilter");
+  catSelect.value = "Dining";
+  catSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const diningRows = document.querySelectorAll("#txListContainer .tx-row").length;
+  assert.ok(diningRows > 0);
+  assert.ok(Array.from(document.querySelectorAll("#txListContainer .tx-merchant")).every((node) => /Dining/.test(node.closest(".tx-row").querySelector("select").value)));
+  const typeSelect = document.querySelector("#txTypeFilter");
+  typeSelect.value = "income";
+  typeSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.match(document.querySelector("#txListContainer").textContent, /No matching transactions/);
+
+  click(window, document.querySelector("[data-action='clear-tx-filters']"));
+  const select = document.querySelector("select[data-tx-category='txn_cur_toit']");
+  assert.equal(select.value, "Dining");
+  select.value = "Entertainment";
   select.dispatchEvent(new window.Event("change", { bubbles: true }));
-}
+  assert.equal(app.window.PocketlyApp.getState().data.transactions.find((tx) => tx.id === "txn_cur_toit").category, "Entertainment");
+  const toast = document.querySelector("#toast");
+  assert.equal(toast.hidden, false);
+  assert.match(toast.textContent, /Moved Toit Brewpub from Dining to Entertainment/);
+  const undo = toast.querySelector("button");
+  assert.equal(undo.textContent, "Undo");
+  click(window, undo);
+  assert.equal(app.window.PocketlyApp.getState().data.transactions.find((tx) => tx.id === "txn_cur_toit").category, "Dining");
+  assert.equal(document.querySelector("select[data-tx-category='txn_cur_toit']").value, "Dining");
+});
 
-const text = (document, id) => document.getElementById(id)?.textContent.trim();
+test("budgets tab shows limits and the adjust modal confirms with an undo toast", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='activity']"));
+  click(window, document.querySelector("[data-action='activity-tab'][data-tab='budgets']"));
+  const content = document.querySelector("#activityContent").textContent;
+  assert.match(content, /₹78,500/);
+  assert.match(content, /Dining/);
+  assert.match(content, /Over budget/);
+  assert.match(content, /₹1,180 over/);
 
-test("static files: no runtime CDN, no inline app code, and all new controls exist", () => {
-  assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic|cdn\.tailwindcss/);
-  assert.doesNotMatch(html, /<style>|<script>/);
-  assert.match(html, /<link rel="stylesheet" href="\.\/tailwind\.css">/);
-  assert.match(html, /<link rel="stylesheet" href="\.\/styles\.css">/);
-  assert.match(html, /<script src="\.\/core\.js" defer><\/script>/);
-  assert.match(html, /<script src="\.\/app\.js" defer><\/script>/);
-  assert.doesNotMatch(html, /TODO/);
-  assert.match(read("styles.css"), /fonts\/inter-latin-variable\.woff2/);
-  assert.match(read("styles.css"), /fonts\/plus-jakarta-sans-latin-variable\.woff2/);
-  assert.match(read("styles.css"), /\[hidden\] \{ display: none !important; \}/);
-  assert.match(read("tailwind.css"), /\.grid/);
+  click(window, document.querySelector("[data-action='open-budget-modal'][data-category='Dining']"));
+  const modal = document.querySelector("#modalRoot .modal");
+  assert.ok(modal);
+  assert.equal(modal.getAttribute("role"), "dialog");
+  const input = document.querySelector("#budgetLimitInput");
+  assert.equal(input.value, "6000");
+  input.value = "8000";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(document.querySelector("#budgetModalAfter").textContent, "₹8,000");
 
-  const ids = [
-    "scenarioSelect", "loadScenarioButton",
-    "accessoriesA", "accessoriesB", "warrantyPlanA", "warrantyPlanB", "returnFeeA", "returnFeeB",
-    "warrantyMonthsA", "warrantyMonthsB", "unitNoteA", "unitNoteB",
-    "priceNow", "priceWas", "priceTypical", "priceLow", "priceCheckedOn",
-    "claimedDiscount", "realDiscount", "priceVsLow", "priceFreshness", "saleVerdict", "priceAdvice",
-    "cartFreeShippingThreshold", "cartShippingFee", "cartOfferMin", "cartCardDiscount",
-    "cartTotal", "cartOfferDiscount", "cartShipping", "cartPayable", "cartRulesHint",
-    "bundleSingleFees", "bundleBundleFees",
-    "splitFreeShippingThreshold", "splitShippingFee", "splitDiscountApplied", "splitShipping",
-    "project-links"
-  ];
-  for (const id of ids) {
-    const count = (html.match(new RegExp(`id="${id}"`, "g")) || []).length;
-    assert.equal(count, 1, `expected exactly one #${id}`);
+  // Invalid value is rejected inline and leaves data untouched.
+  input.value = "-5";
+  click(window, document.querySelector("#budgetConfirmChange"));
+  assert.equal(document.querySelector("#budgetModalError").hidden, false);
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+
+  input.value = "8000";
+  click(window, document.querySelector("#budgetConfirmChange"));
+  assert.equal(document.querySelector("#modalRoot").textContent, "");
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 8000);
+  const toast = document.querySelector("#toast");
+  assert.match(toast.textContent, /Dining monthly limit: ₹6,000 → ₹8,000/);
+  assert.ok(document.querySelector("#activityContent").textContent.includes("₹8,000"));
+  click(window, toast.querySelector("button"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+
+  // Escape closes the modal.
+  click(window, document.querySelector("[data-action='open-budget-modal'][data-category='Dining']"));
+  assert.ok(document.querySelector("#modalRoot .modal"));
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(document.querySelector("#modalRoot").textContent, "");
+});
+
+test("assistant drawer answers with rich blocks and syncs both mounts", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Where did my dining spend jump?");
+  assert.equal(document.querySelector("#assistantDrawer").hidden, false);
+  const drawerText = document.querySelector("#drawerMessages").textContent;
+  assert.match(drawerText, /Where did my dining spend jump\?/);
+  assert.match(drawerText, /₹7,180/);
+  assert.match(drawerText, /₹2,130/);
+  assert.match(drawerText, /42\.2%/);
+  assert.match(drawerText, /₹1,180 over/);
+  assert.match(drawerText, /Verified with 1 tool/);
+  assert.ok(document.querySelector("#drawerMessages .block-metrics"));
+  assert.ok(document.querySelector("#drawerMessages .block-table"));
+  assert.ok(document.querySelector("#drawerMessages .chips"));
+  assert.ok(document.querySelector("#drawerMessages .msg.user .bubble"));
+  // View mount mirrors the conversation.
+  assert.equal(document.querySelector("#assistantMessages .msg.user .bubble").textContent, "Where did my dining spend jump?");
+  assert.ok(document.querySelector("#assistantMessages .block-table"));
+
+  // Context chip in the chat sends its prompt.
+  const chip = Array.from(document.querySelectorAll("#drawerMessages .chip")).find((node) => /Dining transactions/i.test(node.textContent));
+  assert.ok(chip, "expected a follow-up chip");
+  click(window, chip);
+  assert.ok(document.querySelectorAll("#drawerMessages .msg").length >= 4);
+
+  // Escape closes the drawer.
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(document.querySelector("#assistantDrawer").hidden, true);
+
+  // Home prompt chip opens the drawer and sends the prompt.
+  click(window, document.querySelector(".side-nav [data-nav='home']"));
+  const homeChip = Array.from(document.querySelectorAll("#homeContent .chip[data-prompt]")).find((node) => /safely save/i.test(node.dataset.prompt));
+  assert.ok(homeChip);
+  click(window, homeChip);
+  assert.equal(document.querySelector("#assistantDrawer").hidden, false);
+  assert.match(document.querySelector("#drawerMessages").textContent, /₹15,644/);
+});
+
+test("confirmation card requires Confirm, persists state, and Undo reverts it", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Set my dining budget to 8000");
+  const card = () => Array.from(document.querySelectorAll("#drawerMessages .confirm-card")).at(-1);
+  assert.ok(card());
+  assert.match(card().textContent, /₹6,000/);
+  assert.match(card().textContent, /₹8,000/);
+  assert.match(card().textContent, /Nothing has changed yet/);
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+
+  click(window, card().querySelector("[data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 8000);
+  const confirmed = card();
+  assert.match(confirmed.textContent, /Confirmed/);
+  assert.ok(confirmed.querySelector("[data-action='undo-action']"));
+  assert.equal(confirmed.querySelector("[data-action='confirm-action']"), null);
+
+  click(window, card().querySelector("[data-action='undo-action']"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+  assert.match(card().textContent, /Undone — your data is back to how it was/);
+  // Persisted conversation and pending action were saved locally.
+  const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+  assert.equal(saved.budgets.find((b) => b.category === "Dining").limit, 6000);
+  assert.equal(saved.pendingActions[0].status, "undone");
+});
+
+test("edit and cancel on a confirmation card work without changing data", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Set my dining budget to 8000");
+  const card = () => Array.from(document.querySelectorAll("#drawerMessages .confirm-card")).at(-1);
+  click(window, card().querySelector("[data-action='edit-action']"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+  assert.equal(window.PocketlyApp.getState().data.tasks.at(-1).status, "collecting");
+  assert.match(document.querySelector("#drawerMessages").textContent, /what should the new monthly Dining limit be\?/i);
+  submit(window, document.querySelector('form[data-composer="drawer"]'), "7000");
+  assert.ok(card());
+  assert.match(card().textContent, /₹7,000/);
+  click(window, card().querySelector("[data-action='cancel-action']"));
+  assert.match(card().textContent, /Cancelled — nothing was changed/);
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+});
+
+test("multi-step clarification survives a reload and shows the open task in the rail", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Set my dining budget");
+  assert.match(document.querySelector("#drawerMessages").textContent, /what should the new monthly Dining limit be\?/i);
+  touchRail(app);
+  askInDrawer(app, "8000");
+  assert.ok(document.querySelector("#drawerMessages .confirm-card"));
+
+  // Simulate a reload with persisted storage.
+  const dump = {};
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    dump[key] = window.localStorage.getItem(key);
   }
-  const optionCount = (html.match(/<option value="(?:unit-online-local|offers-was-now|traps-high|value-want|shrink-snack|emi-six-month|subscriptions-gaming|cart-over-budget|life-sneakers|cpu-want|bundle-overbuy|split-bank-offer|repair-laptop)"/g) || []).length;
-  assert.equal(optionCount, 13);
-});
+  const reloaded = await createApp({ storage: dump });
+  click(reloaded.window, reloaded.document.querySelector("#askPocketly"));
+  assert.equal(reloaded.document.querySelector("#assistantDrawer").hidden, false);
+  // The seeded welcome message had already been replaced by the real one in storage.
+  assert.ok(reloaded.document.querySelectorAll("#drawerMessages .confirm-card").length >= 1);
+  assert.equal(reloaded.window.PocketlyApp.getState().data.tasks.at(-1).status, "awaiting_confirmation");
 
-test("app boots, recalculates defaults and explains every tool", async (t) => {
-  const { document } = await boot(t);
-  assert.equal(shadowReady(document), true);
-  assert.match(text(document, "unitWinner"), /Grain House wins at ₹0\.0694 per g\./);
-  assert.equal(text(document, "unitSaving"), "7.2% lower per unit · ₹5.40 saved per kg");
-  assert.match(document.getElementById("unitNoteA").textContent, /Return\/restocking fee ₹0\.00 · 12 months warranty/);
-  assert.match(document.getElementById("priceCheckedOn").value, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(text(document, "saleVerdict"), "MODEST DEAL · INFLATED 'WAS' PRICE");
-  assert.match(text(document, "priceFreshness"), /^FRESH · Checked today\./);
-  assert.equal(document.getElementById("priceFreshness").dataset.freshness, "fresh");
-  assert.equal(text(document, "budgetRemaining"), "₹1,550.00");
-  assert.equal(text(document, "cartStatus"), "ON TRACK");
-  assert.equal(text(document, "cartOfferDiscount"), "₹100.00");
-  assert.equal(text(document, "cartShipping"), "₹0.00");
-  assert.equal(text(document, "cartPayable"), "₹950.00");
-  assert.match(text(document, "cartRulesHint"), /Card offer unlocked: ₹100\.00 off\./);
-
-  assert.equal(document.querySelectorAll("[data-rule-note]").length, 13);
-  assert.equal(document.querySelectorAll(".reflection-box").length, 13);
-  assert.equal(document.querySelectorAll(".unit-abbr")[0].textContent, "g");
-  assert.equal(document.getElementById("themeToggle").getAttribute("aria-checked"), "true");
-});
-
-function shadowReady(document) {
-  return document.body.getAttribute("aria-busy") === "false" &&
-    document.getElementById("loadingScreen").getAttribute("aria-hidden") === "true";
-}
-
-test("all 13 sample scenarios load the right tool with hand-checkable results", async (t) => {
-  const { window, document } = await boot(t);
-  const select = document.getElementById("scenarioSelect");
-  assert.equal(select.options.length, 14, "placeholder plus 13 scenarios");
-
-  const checks = {
-    "unit-online-local": {
-      tool: "unit",
-      expect: {
-        unitWinner: "Corner Store wins at ₹180.0000 per piece.",
-        unitSaving: "1.2% lower per unit · ₹210.00 saved per 100 pcs",
-        netA: "₹182.10",
-        netB: "₹180.00",
-        unitA: "₹182.1000 / piece",
-        unitB: "₹180.0000 / piece"
-      }
-    },
-    "offers-was-now": {
-      tool: "offers",
-      expect: {
-        bogoDiscount: "33.3%",
-        bogoUnit: "₹40.00",
-        actualCashback: "₹200.00",
-        cashbackDiscount: "8.0%",
-        netPayable: "₹2,300.00",
-        claimedDiscount: "24.0%",
-        realDiscount: "5.0%",
-        priceVsLow: "5.6% above low",
-        saleVerdict: "MODEST DEAL · INFLATED 'WAS' PRICE"
-      }
-    },
-    "traps-high": {
-      tool: "traps",
-      expect: {
-        trapCount: "3 / 6",
-        riskBadge: "HIGH ALERT · 24-HOUR PAUSE"
-      }
-    },
-    "value-want": {
-      tool: "value",
-      expect: {
-        costPerUse: "₹120.00",
-        opportunityCost: "₹3,526.39"
-      }
-    },
-    "shrink-snack": {
-      tool: "shrink",
-      expect: {
-        oldUnitPrice: "₹0.2000 / g",
-        newUnitPrice: "₹0.2222 / g",
-        weightLost: "10.0%",
-        hiddenHike: "11.1%"
-      }
-    },
-    "emi-six-month": {
-      tool: "emi",
-      expect: {
-        emiTrueTotal: "₹32,299.00",
-        emiExtra: "₹2,299.00",
-        emiAnnualRate: "15.9%"
-      }
-    },
-    "subscriptions-gaming": {
-      tool: "subscriptions",
-      expect: {
-        subscriptionLabel: "Gaming Pass · ₹149.00 / month",
-        drainOneYear: "₹1,788.00",
-        drainFiveYears: "₹8,940.00",
-        subscriptionWealth: "₹26,838.52"
-      }
-    },
-    "cart-over-budget": {
-      tool: "cart",
-      expect: {
-        cartTotal: "₹2,549.00",
-        cartOfferDiscount: "₹150.00",
-        cartShipping: "₹0.00",
-        cartPayable: "₹2,399.00",
-        budgetRemaining: "-₹399.00",
-        needsShare: "33.3%",
-        wantsShare: "66.7%",
-        cartStatus: "OVER BUDGET"
-      }
-    },
-    "life-sneakers": {
-      tool: "life",
-      expect: {
-        lifeProduct: "Trendy Sneakers",
-        lifeHourly: "₹187.50",
-        lifeNeeded: "19h 12m",
-        lifeDays: "2.4 workdays",
-        lifePrompt: "Is this item worth 19h 12m of your life?"
-      }
-    },
-    "cpu-want": {
-      tool: "cpu",
-      expect: {
-        cpuPerUse: "₹200.00",
-        cpuFuture: "₹3,526.39",
-        cpuVerdict: "24-Hour Cool-Down"
-      }
-    },
-    "bundle-overbuy": {
-      tool: "bundle",
-      expect: {
-        bundleSingleUnit: "₹225.00",
-        bundleUnit: "₹166.67",
-        bundleNeedCash: "₹225.00",
-        bundleCash: "₹500.00",
-        bundleVerdict: "Overbuying Myth — you spend more for items you may not need"
-      }
-    },
-    "split-bank-offer": {
-      tool: "split",
-      expect: {
-        splitStatus: "Offer Unlocked! · Combined cart ₹5,300.00",
-        splitDiscountApplied: "₹750.00",
-        splitShipping: "₹79.00",
-        splitYourShare: "₹452.83",
-        splitFriendShare: "₹297.17",
-        splitYouPay: "₹2,794.87",
-        splitFriendPay: "₹1,834.13"
-      }
-    },
-    "repair-laptop": {
-      tool: "repair",
-      expect: {
-        repairRatio: "25.0%",
-        repairRemaining: "50.0%",
-        repairVerdict: "REPAIR IT — saves money and reduces e-waste."
-      }
-    }
-  };
-
-  for (const key of Object.keys(checks)) {
-    const { tool, expect } = checks[key];
-    selectScenario(window, document, key);
-    assert.equal(select.value, key, `${key}: select stays selected`);
-    assert.equal(document.getElementById(`panel-${tool}`).hidden, false, `${key}: switches to ${tool}`);
-    assert.equal(document.getElementById(`tab-${tool}`).getAttribute("aria-selected"), "true");
-    for (const [id, expected] of Object.entries(expect)) {
-      assert.equal(text(document, id), expected, `${key}: #${id}`);
-    }
-    assert.equal(document.getElementById("toast").hidden, false, `${key}: toast shown`);
+  function touchRail(a) {
+    const rail = a.document.querySelector("#assistantRail").textContent;
+    assert.match(rail, /Open tasks/);
+    assert.match(rail, /Update a budget/);
   }
-  // Tool-specific extras from the scenarios.
-  selectScenario(window, document, "unit-online-local");
-  assert.equal(document.getElementById("badgeA").hidden, true, "only the winner gets the BEST VALUE badge");
-  assert.equal(document.getElementById("badgeB").hidden, false);
-  assert.match(document.getElementById("unitNoteA").textContent, /\+ ₹39\.00 delivery\/hidden fees · Return\/restocking fee ₹49\.00 · 6 months warranty/);
-  selectScenario(window, document, "offers-was-now");
-  assert.match(text(document, "priceFreshness"), /^AGING — RECHECK · Checked 12 days ago\./);
-  assert.equal(document.getElementById("priceFreshness").dataset.freshness, "aging");
 });
 
-test("live edits update the price-history verdict, cart rules, bundle and split", async (t) => {
-  const { window, document } = await boot(t);
-  const fire = (id, value) => fireInput(window, document.getElementById(id), value);
+test("accounts view toggles rules and assistant permissions, and blocks gated replies", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
 
-  // Price-history freshness: future and missing dates.
-  fire("priceCheckedOn", "2099-01-01");
-  assert.equal(document.getElementById("priceFreshness").dataset.freshness, "invalid");
-  assert.match(text(document, "priceFreshness"), /^CHECK DATE · The last-checked date cannot be in the future\./);
-  fire("priceCheckedOn", "");
-  assert.equal(document.getElementById("priceFreshness").dataset.freshness, "missing");
-  assert.equal(text(document, "priceFreshness"), "NOT DATED · Add the date you last checked the price.");
-  fire("priceTypical", 1500);
-  assert.equal(text(document, "saleVerdict"), "ABOVE TYPICAL · INFLATED 'WAS' PRICE");
-  assert.equal(document.getElementById("saleVerdict").className, "suite-verdict mt-3 crimson");
-  fire("priceWas", 1600);
-  assert.equal(text(document, "saleVerdict"), "ABOVE TYPICAL — WAIT");
+  const rule = document.querySelector("input[data-rule-toggle='rule_roundup']");
+  assert.equal(rule.checked, true);
+  rule.checked = false;
+  rule.dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.equal(window.PocketlyApp.getState().data.rules.find((r) => r.id === "rule_roundup").enabled, false);
+  assert.match(document.querySelector("#toast").textContent, /turned off/);
+  click(window, document.querySelector("#toast button"));
+  assert.equal(window.PocketlyApp.getState().data.rules.find((r) => r.id === "rule_roundup").enabled, true);
 
-  // Smart cart: card-offer minimum, shipping threshold and adding an item.
-  const cartItemsDefault = document.querySelectorAll("#cartItems .cart-item").length;
-  assert.equal(cartItemsDefault, 3);
-  fire("cartOfferMin", 5000);
-  fire("cartFreeShippingThreshold", 3000);
-  assert.equal(text(document, "cartOfferDiscount"), "₹0.00");
-  assert.equal(text(document, "cartShipping"), "₹79.00");
-  assert.equal(text(document, "cartPayable"), "₹1,129.00");
-  assert.match(text(document, "cartRulesHint"), /Add ₹3,950\.00 more in items to unlock the card offer\. Shipping applies because items are below ₹3,000\.00\./);
+  const readTx = document.querySelector("input[data-perm-kind='read'][data-perm-scope='transactions']");
+  readTx.checked = false;
+  readTx.dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.equal(window.PocketlyApp.getState().data.permissions.read.transactions, false);
+  askInDrawer(app, "What's my spending this month?");
+  assert.match(document.querySelector("#drawerMessages").textContent, /can't answer that/i);
+  // The denial chip navigates to Accounts & Security.
+  const chip = Array.from(document.querySelectorAll("#drawerMessages .msg:last-child .chip")).find((node) => /Accounts/.test(node.textContent));
+  assert.ok(chip);
+  click(window, chip);
+  assert.equal(document.querySelector("#pageTitle").textContent, "Accounts & Security");
+  assert.equal(document.querySelector("#assistantDrawer").hidden, true);
 
-  document.getElementById("cartItemName").value = "Lunch box";
-  document.getElementById("cartItemPrice").value = "500";
-  document.getElementById("cartItemType").value = "need";
-  document.getElementById("cartForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-  assert.equal(document.querySelectorAll("#cartItems .cart-item").length, 4);
-  assert.equal(text(document, "cartTotal"), "₹1,550.00");
-  assert.equal(text(document, "cartPayable"), "₹1,629.00");
-  assert.equal(text(document, "wantsShare"), "12.9%");
-
-  // Bundle: separate delivery fees can flip the verdict to True Saver.
-  selectScenario(window, document, "bundle-overbuy");
-  fire("bundleSingleFees", 300);
-  assert.equal(text(document, "bundleNeedCash"), "₹525.00");
-  assert.equal(text(document, "bundleCash"), "₹500.00");
-  assert.equal(text(document, "bundleVerdict"), "True Saver");
-
-  // Split cart: 50/50 discount and free shipping once the threshold is met.
-  selectScenario(window, document, "split-bank-offer");
-  document.getElementById("splitEqual").click();
-  assert.equal(text(document, "splitYourShare"), "₹375.00");
-  assert.equal(text(document, "splitFriendShare"), "₹375.00");
-  assert.equal(text(document, "splitYouPay"), "₹2,872.70");
-  assert.equal(text(document, "splitFriendPay"), "₹1,756.30");
-  fire("splitFreeShippingThreshold", 5000);
-  assert.equal(text(document, "splitShipping"), "₹0.00");
-  assert.equal(text(document, "splitYouPay"), "₹2,825.00");
-  assert.equal(text(document, "splitFriendPay"), "₹1,725.00");
-
-  // Unit: a paid warranty plan and add-ons change net cost and the note.
-  selectScenario(window, document, "unit-online-local");
-  fire("warrantyPlanA", 50);
-  fire("accessoriesA", 20);
-  assert.equal(text(document, "netA"), "₹252.10");
-  assert.match(document.getElementById("unitNoteA").textContent, /\+ ₹20\.00 add-ons · \+ ₹50\.00 warranty plan/);
+  // Re-enable and confirm writes are blocked when turned off.
+  const readTxAgain = document.querySelector("input[data-perm-kind='read'][data-perm-scope='transactions']");
+  readTxAgain.checked = true;
+  readTxAgain.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const writeBudgets = document.querySelector("input[data-perm-kind='write'][data-perm-scope='budgets']");
+  writeBudgets.checked = false;
+  writeBudgets.dispatchEvent(new window.Event("change", { bubbles: true }));
+  askInDrawer(app, "Set my dining budget to 8000");
+  assert.match(document.querySelector("#drawerMessages").textContent, /can't make that change/i);
+  assert.equal(window.PocketlyApp.getState().data.pendingActions.length, 0);
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
 });
 
-test("decision notes, report, theme, docs and feedback links work", async (t) => {
-  const { window, document } = await boot(t);
-  const localStorage = window.localStorage;
+test("sync refreshes timestamps with undo, and reset restores the demo snapshot", async () => {
+  const base = await createApp();
+  const app = await createApp({ now: "2027-01-03T10:00:00.000Z", storage: dumpStorage(base.window) });
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), true);
+  click(window, document.querySelector("[data-action='sync-all']"));
+  assert.equal(window.PocketlyApp.getState().data.meta.lastSyncedAt, "2027-01-03T10:00:00.000Z");
+  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), false);
+  assert.equal(document.querySelector("#freshnessChip").textContent, "Synced · just now");
+  const connectedRows = Array.from(document.querySelectorAll("#accountsContent .account-row")).filter((row) => !/Paytm/.test(row.textContent));
+  assert.equal(connectedRows.length, 4);
+  assert.ok(connectedRows.every((row) => /Synced just now/.test(row.textContent)));
 
-  selectScenario(window, document, "unit-online-local");
-  assert.equal(document.getElementById("reportEmpty").hidden, true);
-  assert.equal(document.querySelectorAll("#reportEntries .report-entry").length, 1);
-  assert.match(document.getElementById("reportEntries").textContent, /True unit price/);
-  assert.match(document.getElementById("reportEntries").textContent, /Corner Store wins at ₹180\.0000 per piece\./);
-  assert.match(document.getElementById("reportEntries").textContent, /Decision notes/);
+  click(window, document.querySelector("#toast button"));
+  assert.notEqual(window.PocketlyApp.getState().data.meta.lastSyncedAt, "2027-01-03T10:00:00.000Z");
 
-  // Show decision notes for the active panel and save a note.
-  document.getElementById("reflectionToggle").click();
-  const activeBox = document.querySelector(".tab-panel:not([hidden]) .reflection-box");
-  assert.equal(activeBox.hidden, false);
-  assert.equal(document.getElementById("reflectionToggle").getAttribute("aria-pressed"), "true");
-  const note = document.getElementById("reflection-unit");
-  note.value = "Corner Store is cheaper once delivery is added.";
-  note.dispatchEvent(new window.Event("input", { bubbles: true }));
-  assert.match(document.getElementById("reportEntries").textContent, /Corner Store is cheaper once delivery is added\./);
-  assert.match(localStorage.getItem("smartBuyerLearningProgress"), /Corner Store is cheaper/);
+  // Reset flow via the confirmation modal.
+  askInDrawer(app, "Set my dining budget to 8000");
+  click(window, document.querySelector("#drawerMessages .confirm-card [data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 8000);
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector("[data-action='reset-data']"));
+  assert.match(document.querySelector("#modalRoot .modal").textContent, /Reset demo data\?/);
+  click(window, document.querySelector("#resetConfirmButton"));
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+  assert.equal(document.querySelector("#modalRoot").textContent, "");
+  assert.equal(window.localStorage.getItem("pocketly.theme.v2"), null);
 
-  // Clear my data resets the report and notes.
-  document.getElementById("clearDataButton").click();
-  assert.equal(document.querySelectorAll("#reportEntries .report-entry").length, 0);
-  assert.equal(document.getElementById("reportEmpty").hidden, false);
-  assert.equal(document.getElementById("reflection-unit").value, "");
-  assert.equal(localStorage.getItem("smartBuyerLearningProgress"), null);
-
-  // Theme switch.
-  assert.equal(document.documentElement.dataset.theme, "dark");
-  document.getElementById("themeToggle").click();
-  assert.equal(document.documentElement.dataset.theme, "light");
-  assert.equal(localStorage.getItem("smartBuyerTheme"), "light");
-  assert.equal(document.getElementById("themeToggle").getAttribute("aria-checked"), "false");
-  document.getElementById("themeToggle").click();
-  assert.equal(document.documentElement.dataset.theme, "dark");
-
-  // Documentation toggle and verified references.
-  assert.equal(document.getElementById("documentationPanel").hidden, true);
-  document.getElementById("documentationToggle").click();
-  assert.equal(document.getElementById("documentationPanel").hidden, false);
-  const docsText = document.getElementById("documentationPanel").textContent;
-  assert.match(docsText, /Russo, J\. E\. \(1977\)/);
-  assert.match(docsText, /Dark Patterns/);
-  assert.match(docsText, /What these estimates cannot know/);
-  assert.doesNotMatch(docsText, /TODO/);
-  document.getElementById("documentationToggle").click();
-  assert.equal(document.getElementById("documentationPanel").hidden, true);
-
-  // Real feedback/Android destinations and explanation.
-  const link = (label) => [...document.querySelectorAll("a")].find((anchor) => anchor.textContent.trim() === label);
-  const bug = link("Report a bug");
-  const feature = link("Request a feature");
-  const android = link("Pocketly Android repo");
-  assert.equal(bug.href, "https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=bug_report.yml");
-  assert.equal(feature.href, "https://github.com/19sh0190-ux/pocketly-beta/issues/new?template=feature_request.yml");
-  assert.equal(android.href, "https://github.com/19sh0190-ux/pocketly-android");
-  for (const anchor of [bug, feature, android]) {
-    assert.equal(anchor.target, "_blank");
-    assert.match(anchor.rel, /noopener/);
+  // Theme toggle persists across a reload.
+  click(window, document.querySelector("[data-action='toggle-theme']"));
+  assert.equal(document.documentElement.getAttribute("data-theme"), "dark");
+  assert.equal(window.localStorage.getItem("pocketly.theme.v2"), "dark");
+  assert.equal(document.querySelector("[data-theme-label]").textContent, "Light mode");
+  const dump = {};
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    dump[key] = window.localStorage.getItem(key);
   }
-  const aiButton = document.getElementById("aiButton");
-  assert.ok(aiButton, "Ask AI button is present");
-  assert.equal(aiButton.getAttribute("href"), "https://19sh0190-ux.github.io/pocketly-ai/");
-  assert.equal(aiButton.target, "_blank");
-  assert.match(aiButton.rel, /noopener/);
-  const projectText = document.getElementById("project-links").textContent;
-  assert.match(projectText, /Capacitor/);
-  assert.match(projectText, /not a Trusted Web Activity \(TWA\)/);
-  assert.match(projectText, /not a native Java\/Kotlin rewrite/);
-  const liveApp = document.querySelector('#project-links a[href="https://19sh0190-ux.github.io/pocketly-beta/"]');
-  assert.ok(liveApp, "hosted web app link is present");
-  assert.match(text(document, "project-links"), /Live web app: 19sh0190-ux\.github\.io\/pocketly-beta/);
-
-  // Share summary copies text and shows a toast; print is wired.
-  let copiedCommand = "";
-  document.execCommand = (command) => { copiedCommand = command; return true; };
-  document.getElementById("shareButton").click();
-  assert.equal(copiedCommand, "copy");
-  assert.match(text(document, "toastMessage"), /^Summary copied\./);
-  assert.equal(document.getElementById("toast").hidden, false);
-  let printed = 0;
-  window.print = () => { printed += 1; };
-  document.getElementById("printReportButton").click();
-  assert.equal(printed, 1);
+  const reloaded = await createApp({ storage: dump });
+  assert.equal(reloaded.document.documentElement.getAttribute("data-theme"), "dark");
+  click(reloaded.window, reloaded.document.querySelector("[data-action='toggle-theme']"));
+  assert.equal(reloaded.document.documentElement.hasAttribute("data-theme"), false);
 });
 
-test("standalone download embeds the local files instead of linking to them", async (t) => {
-  const { window, document } = await boot(t);
-  const downloads = [];
-  let captured = "";
-  let blobType = "";
-  window.fetch = async (url) => {
-    const name = String(url).replace(/^\.\//, "");
-    if (!["index.html", "tailwind.css", "styles.css", "core.js", "app.js"].includes(name)) {
-      return { ok: false, status: 404 };
-    }
-    return { ok: true, status: 200, text: async () => read(name) };
-  };
-  window.Blob = class FakeBlob {
-    constructor(parts, options) {
-      captured = parts.join("");
-      blobType = options?.type || "";
-    }
-  };
-  window.URL.createObjectURL = () => "blob:mock-standalone";
-  window.URL.revokeObjectURL = () => {};
-  window.HTMLAnchorElement.prototype.click = function click() {
-    downloads.push({ download: this.download, href: this.href });
-  };
+test("reset conversation clears messages and cancels open work", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Set my dining budget to 8000");
+  assert.ok(document.querySelector("#drawerMessages .confirm-card"));
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector("[data-action='reset-chat']"));
+  assert.equal(document.querySelector("#drawerMessages .confirm-card"), null);
+  assert.equal(window.PocketlyApp.getState().data.pendingActions[0].status, "cancelled");
+  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
+  assert.match(document.querySelector("#toast").textContent, /Conversation reset/);
+});
 
-  document.getElementById("installButton").click();
-  for (let i = 0; i < 100 && !captured; i += 1) await sleep(10);
+test("tools view renders all four deterministic planners and recalculates from forms", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='tools']"));
+  const toolsRoot = () => document.querySelector("#toolsContent");
 
-  assert.equal(blobType, "text/html;charset=utf-8");
-  assert.equal(downloads.length, 1);
-  assert.equal(downloads[0].download, "Pocketly-Standalone.html");
-  assert.equal(downloads[0].href, "blob:mock-standalone");
-  assert.ok(captured.length > 100_000, "standalone file should include HTML, CSS and JS");
-  assert.ok(captured.includes("<style>"));
-  assert.ok(captured.includes("radial-gradient(1100px 520px at 50% -10%, rgba(212, 175, 55, .10), transparent 62%)"), "app CSS is embedded");
-  assert.ok(captured.includes("--tw-border-spacing-x"), "Tailwind CSS is embedded");
-  assert.ok(captured.includes("PocketlyCore"));
-  assert.ok(captured.startsWith("<!doctype html>"));
-  assert.match(captured, /rel="manifest" href="data:application\/manifest\+json/);
-  assert.match(captured, /<script>[\s\S]*PocketlyCore[\s\S]*<\/script>/);
-  assert.match(captured, /<script>[\s\S]*Pocketly is a learning tool, not financial advice/);
-  assert.match(text(document, "toastMessage"), /^Self-contained Pocketly file downloaded\./);
+  // Savings default plan.
+  assert.equal(document.querySelector("#toolSavingsForm").id, "toolSavingsForm");
+  assert.match(toolsRoot().textContent, /Needed each month/);
+  assert.match(toolsRoot().textContent, /Projected balance/);
+  assert.ok(toolsRoot().querySelector("svg.line-chart"));
+  assert.match(toolsRoot().textContent, /₹5,00,000/);
+
+  const target = document.querySelector("#toolSavingsTarget");
+  target.value = "600000";
+  document.querySelector("#toolSavingsMonthly").value = "20000";
+  document.querySelector("#toolSavingsReturn").value = "0";
+  document.querySelector("#toolSavingsForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.equal(window.PocketlyApp.getState().toolInputs.savings.target, 600000);
+  assert.equal(document.querySelector("#toolSavingsTarget").value, "600000");
+  assert.equal(document.querySelector("#toolSavingsMonthly").value, "20000");
+  assert.match(toolsRoot().textContent, /₹6,00,000/);
+  assert.match(document.querySelector("#toast").textContent, /Savings plan recalculated/);
+  click(window, document.querySelector("#toast .toast-close"));
+  assert.equal(document.querySelector("#toast").hidden, true);
+
+  // Debt tab.
+  click(window, document.querySelector("[data-action='tool-tab'][data-tool='debt']"));
+  assert.ok(document.querySelector("#toolDebtForm"));
+  assert.match(toolsRoot().textContent, /12 months to debt-free/);
+  assert.match(toolsRoot().textContent, /Axis Credit Card/);
+  assert.match(toolsRoot().textContent, /Total interest/);
+  assert.ok(toolsRoot().querySelector("svg.line-chart"));
+  assert.match(toolsRoot().textContent, /Payoff order/);
+  document.querySelector("#toolDebtPayment").value = "4700";
+  document.querySelector("#toolDebtStrategy").value = "snowball";
+  document.querySelector("#toolDebtForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.equal(window.PocketlyApp.getState().toolInputs.debt.monthlyPayment, 4700);
+  assert.equal(window.PocketlyApp.getState().toolInputs.debt.strategy, "snowball");
+  assert.match(toolsRoot().textContent, /21 months to debt-free/);
+  assert.match(toolsRoot().textContent, /This equals your minimum payments/);
+
+  // A too-low payment shows an explicit error state.
+  document.querySelector("#toolDebtPayment").value = "100";
+  document.querySelector("#toolDebtForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.match(toolsRoot().textContent, /That payment is too low/);
+
+  // Recurring tab.
+  click(window, document.querySelector("[data-action='tool-tab'][data-tool='recurring']"));
+  const recurringText = toolsRoot().textContent;
+  assert.match(recurringText, /₹60,645\.92 \/ month/);
+  assert.match(recurringText, /₹7,27,751/);
+  assert.match(recurringText, /BESCOM/);
+  assert.match(recurringText, /Netflix/);
+  assert.match(recurringText, /All recurring payments/);
+
+  // What-if tab.
+  click(window, document.querySelector("[data-action='tool-tab'][data-tool='whatif']"));
+  assert.ok(document.querySelector("#toolWhatIfForm"));
+  assert.match(toolsRoot().textContent, /₹10,96,806/);
+  assert.match(toolsRoot().textContent, /Ahead of the current path by ₹17,232/);
+  assert.match(toolsRoot().textContent, /Current path/);
+  assert.ok(toolsRoot().querySelector("svg.line-chart"));
+
+  document.querySelector("#toolWhatIfMode").value = "one_off";
+  document.querySelector("#toolWhatIfAmount").value = "40000";
+  document.querySelector("#toolWhatIfMonths").value = "6";
+  document.querySelector("#toolWhatIfForm").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.match(toolsRoot().textContent, /Behind the current path by ₹40,000/);
+  // Resetting the tool restores defaults.
+  click(window, document.querySelector("[data-action='tool-reset'][data-tool='whatif']"));
+  assert.equal(window.PocketlyApp.getState().toolInputs.whatif.mode, "category_cut");
+  assert.match(toolsRoot().textContent, /Ahead of the current path by ₹17,232/);
+});
+
+test("assistant view renders the conversation, rail, and deterministic block types", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  click(window, document.querySelector(".side-nav [data-nav='assistant']"));
+  const rail = document.querySelector("#assistantRail").textContent;
+  assert.match(rail, /How this assistant works/);
+  assert.match(rail, /never does mental arithmetic/);
+  assert.match(rail, /Data & privacy/);
+  assert.match(rail, /Data is fresh/);
+
+  const viewForm = document.querySelector('form[data-composer="view"]');
+  submit(window, viewForm, "How much can I safely save this month?");
+  const viewText = document.querySelector("#assistantMessages").textContent;
+  assert.match(viewText, /₹15,644/);
+  assert.match(viewText, /₹58,606/);
+  submit(window, viewForm, "Show my recurring bills and subscriptions");
+  assert.match(document.querySelector("#assistantMessages").textContent, /₹60,645\.92/);
+  assert.ok(document.querySelector("#assistantMessages .block-table"));
+  submit(window, viewForm, "How long will it take to pay off my debts?");
+  assert.ok(document.querySelector("#assistantMessages svg.line-chart"));
+  assert.match(viewText, /Verified with 1 tool/);
+
+  // Empty composer does nothing.
+  const before = document.querySelectorAll("#assistantMessages .msg").length;
+  viewForm.querySelector(".composer-input").value = "   ";
+  viewForm.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.equal(document.querySelectorAll("#assistantMessages .msg").length, before);
+});
+
+test("user content is rendered as text, never interpreted as HTML", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  const attack = "<img src=x onerror=window.__pwned=1>";
+  askInDrawer(app, attack);
+  assert.equal(window.__pwned, undefined);
+  assert.equal(document.querySelectorAll("#drawerMessages img").length, 0);
+  const bubbles = Array.from(document.querySelectorAll("#drawerMessages .msg.user .bubble"));
+  assert.ok(bubbles.some((node) => node.textContent === attack));
+  assert.equal(app.errors.length, 0);
+});
+
+test("refresh path reloads stored finance data rather than seeding over it", async () => {
+  const app = await createApp();
+  const { document, window } = app;
+  askInDrawer(app, "Remind me 3 days before Netflix");
+  click(window, document.querySelector("#drawerMessages .confirm-card [data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.bills.find((b) => b.id === "bill_netflix").reminderDays, 3);
+  const dump = {};
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    dump[key] = window.localStorage.getItem(key);
+  }
+  const reloaded = await createApp({ storage: dump });
+  assert.equal(reloaded.window.PocketlyApp.getState().data.bills.find((b) => b.id === "bill_netflix").reminderDays, 3);
+  assert.match(reloaded.document.querySelector("#homeContent").textContent, /₹1,35,210/);
+  assert.deepEqual(reloaded.errors, []);
 });

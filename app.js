@@ -1,1434 +1,2111 @@
-(() => {
+/*
+ * Pocketly UI controller.
+ *
+ * All financial numbers come from PocketlyTools; all assistant turns come from
+ * PocketlyAssistant. This file only renders state and wires user events. User
+ * and data-derived strings are inserted with textContent, never innerHTML.
+ */
+(function () {
   "use strict";
 
-  const core = window.PocketlyCore;
-  if (!core) {
-    console.error("Pocketly core.js did not load.");
-    return;
-  }
+  const finance = window.PocketlyFinance;
+  const tools = window.PocketlyTools;
+  const assistant = window.PocketlyAssistant;
+  if (!finance || !tools || !assistant) return;
 
-  // Shared helpers keep display formatting and input guards consistent across all tools.
-  const byId = (id) => document.getElementById(id);
-  const themeStorageKey = "smartBuyerTheme";
-  const progressStorageKey = "smartBuyerLearningProgress";
-
-  function readThemePreference() {
-    try { return window.localStorage.getItem(themeStorageKey) === "light" ? "light" : "dark"; }
-    catch { return "dark"; }
-  }
-  function updateThemeControl(theme) {
-    const toggle = byId("themeToggle");
-    if (!toggle) return;
-    const isDark = theme === "dark";
-    toggle.setAttribute("aria-checked", String(isDark));
-    toggle.setAttribute("aria-label", `Switch to ${isDark ? "light" : "dark"} mode`);
-    const label = byId("themeToggleLabel");
-    if (label) label.textContent = isDark ? "Dark mode" : "Light mode";
-  }
-  function setTheme(theme, persist = true) {
-    const selectedTheme = theme === "light" ? "light" : "dark";
-    document.documentElement.dataset.theme = selectedTheme;
-    updateThemeControl(selectedTheme);
-    if (!persist) return;
-    try { window.localStorage.setItem(themeStorageKey, selectedTheme); }
-    catch { return; }
-  }
-  setTheme(readThemePreference(), false);
-
-  const readNumber = (id) => {
-    const field = byId(id);
-    if (!field) return 0;
-    const value = Number(field.value);
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  const doc = document;
+  const THEME_KEY = "pocketly.theme.v2";
+  const VIEWS = ["home", "activity", "tools", "assistant", "accounts"];
+  const PAGE_META = {
+    home: { title: "Home", subtitle: "Your money at a glance" },
+    activity: { title: "Activity & Budgets", subtitle: "Every transaction, every limit" },
+    tools: { title: "Tools & Planning", subtitle: "Deterministic calculators for real decisions" },
+    assistant: { title: "Assistant", subtitle: "Answers from tested tools — never guessed" },
+    accounts: { title: "Accounts & Security", subtitle: "Sources, permissions and your data" }
   };
-  const readText = (id, fallback = "") => {
-    const value = byId(id)?.value?.trim();
-    return value || fallback;
-  };
-  const clamp = core.clamp;
-  const formatMoney = (value, digits = 2) => {
-    if (!Number.isFinite(value)) return "—";
-    const sign = value < 0 ? "-" : "";
-    return `${sign}₹${Math.abs(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-  };
-  const setText = (id, value) => {
-    const node = byId(id);
-    if (node) node.textContent = value;
-  };
-  const setPressed = (id, pressed) => byId(id)?.setAttribute("aria-pressed", String(pressed));
+  const ACCOUNT_TYPE_LABEL = { checking: "Checking", savings: "Savings", credit: "Credit card", loan: "Loan", wallet: "Wallet" };
 
-  function localIsoDate(date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }
-  const todayIso = () => localIsoDate(new Date());
-  function daysAgoIso(days) {
-    const date = new Date();
-    date.setHours(12, 0, 0, 0);
-    date.setDate(date.getDate() - days);
-    return localIsoDate(date);
-  }
-  function formatIsoDate(iso) {
-    const time = core.parseIsoDate(iso);
-    if (time === null) return "";
-    return new Date(time).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  /* ------------------------------ icons ------------------------------- */
+
+  const ICONS = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>',
+    activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg>',
+    tools: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 7h8M8 12h2m3 0h3M8 16h2m3 0h3"/></svg>',
+    sparkles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6L4.5 11l5.6-2z"/><path d="M18.5 3v3M17 4.5h3"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v6c0 4.2 2.8 7.4 7 9 4.2-1.6 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-5 16-3.5-6.5z"/><path d="m11.5 13.5 4-4"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m13.5 7.5 3 3"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 0 10h-2"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 11 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/><path d="M10 11v5m4-5v5"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 9h13a2 2 0 0 1 0 4H4"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>',
+    repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h11"/><path d="m15 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H6"/><path d="m9 21-3-3 3-3"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2.5"/><path d="M8 3v4m8-4v4M4 10h16"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>',
+    trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M16 7h5v5"/></svg>',
+    card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>',
+    bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8m4.5-8v8m5-8v8M19 18H5m-2 0h18"/></svg>',
+    arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+    chevronRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+    alertTriangle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>'
+  };
+
+  function iconEl(name, className) {
+    const span = doc.createElement("span");
+    span.className = "nav-icon" + (className ? " " + className : "");
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML = ICONS[name] || ICONS.info;
+    return span;
   }
 
-  let toastTimer;
-  let deferredInstallPrompt = null;
-  const defaultCartItems = [
-    { id: 1, name: "School supplies", price: 650, type: "need" },
-    { id: 2, name: "Vegetables", price: 200, type: "need" },
-    { id: 3, name: "Treat snack", price: 200, type: "want" }
-  ];
-  let cartItems = defaultCartItems.map((item) => ({ ...item }));
-  let nextCartItemId = 4;
+  /* ------------------------------ state ------------------------------- */
 
-  const toolDefinitions = [
-    {
-      key: "unit",
-      title: "True unit price",
-      question: "Which option is the better value per unit, and what details helped you decide?",
-      results: [["unitWinner", "Comparison"], ["unitSaving", "Difference"], ["unitA", "Option A unit price"], ["unitB", "Option B unit price"], ["netA", "Option A effective cost"], ["netB", "Option B effective cost"]],
-      rule: "Effective cost = sticker price × (1 − discount % ÷ 100) + delivery or hidden fees + add-ons + paid warranty plan. Unit price = effective cost ÷ net quantity. Return/restocking fees are shown as a separate risk and are not added to today's cost. The lower unit price wins; equal unit prices are a tie."
+  const state = {
+    data: null,
+    view: "home",
+    activityTab: "transactions",
+    txSearch: "",
+    txCategory: "all",
+    txType: "all",
+    tool: "savings",
+    toolInputs: {
+      savings: { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: "" },
+      debt: { monthlyPayment: 7700, strategy: "avalanche" },
+      whatif: { mode: "category_cut", category: "Dining", percent: 20, amount: 40000, months: 12 }
     },
-    {
-      key: "offers",
-      title: "Offer decoder",
-      question: "Does the offer save money only if you buy more than you need? Explain using the totals.",
-      results: [["saleVerdict", "Price-history verdict"], ["priceFreshness", "Price freshness"], ["realDiscount", "Real discount vs typical"], ["bogoDiscount", "Bundle discount"], ["bogoUnit", "Price per item"], ["actualCashback", "Cashback"], ["cashbackDiscount", "Actual cashback rate"], ["netPayable", "Amount payable"]],
-      rule: "Buy X get Y free: true discount = Y ÷ (X + Y); price per item = (X × item price) ÷ (X + Y). Cashback = the smaller of bill × advertised % and the cashback cap. Price-history check: compare today's price with the typical price and the 90-day low; real discount = (typical − current) ÷ typical. A 'was' price more than 15% above typical is flagged as inflated. Fresh = checked 0–7 days ago; Aging = 8–30 days; Stale = 31+ days. These are your own inputs, not live market data."
-    },
-    {
-      key: "traps",
-      title: "Marketing trick scanner",
-      question: "Which tactic would make you pause and check the offer more carefully?",
-      results: [["trapCount", "Tactics selected"], ["riskBadge", "Risk level"], ["riskMessage", "What to consider"]],
-      rule: "Each checked tactic counts once (equal weight, 0–6). 0 = low, 1–2 = moderate, 3–6 = high. A high score is a prompt to pause and check the terms, not proof that a seller broke a rule."
-    },
-    {
-      key: "value",
-      title: "Need vs. want value check",
-      question: "Would this purchase feel worthwhile at the cost per use shown? Why or why not?",
-      results: [["costPerUse", "Cost per use"], ["opportunityCost", "Five-year illustration"]],
-      rule: "Cost per use = total cost ÷ realistic uses. Five-year illustration = total cost × 1.08⁵. The 8% yearly return is an assumption, not a promise or a recommendation. A want costing more than ₹100 per use triggers a 24-hour pause reminder."
-    },
-    {
-      key: "shrink",
-      title: "Shrinkflation detector",
-      question: "How might a smaller package hide a price increase from a shopper?",
-      results: [["shrinkAlert", "Comparison"], ["oldUnitPrice", "Old unit price"], ["newUnitPrice", "New unit price"], ["weightLost", "Quantity change"], ["hiddenHike", "Unit-price change"]],
-      rule: "Old unit price = old price ÷ old quantity. New unit price = new price ÷ new quantity. Hidden unit-price hike = (new unit price − old unit price) ÷ old unit price × 100. Quantity lost = (old quantity − new quantity) ÷ old quantity × 100. The stealth-inflation alert needs less product, the same-or-higher sticker price, and a higher unit price."
-    },
-    {
-      key: "emi",
-      title: "No-cost EMI & BNPL decoder",
-      question: "Is 'no-cost' EMI really free? What would you check before agreeing?",
-      results: [["emiTrueTotal", "True total cost"], ["emiExtra", "Extra cost vs cash"], ["emiAnnualRate", "Estimated annual cost rate"]],
-      rule: "Interest/GST charge = product price × entered %. Extra cost = processing fee + interest/GST charge + cash discount given up. True total = product price + extra cost. Estimated annual cost rate = ((true total ÷ price)^(12 ÷ months) − 1) × 100. This is a teaching estimate, not a lender's APR; real EMI schedules and taxes can be calculated differently."
-    },
-    {
-      key: "subscriptions",
-      title: "Subscription & auto-renewal drain",
-      question: "Which renewal date or reminder would help you avoid paying for a service you no longer use?",
-      results: [["subscriptionLabel", "Subscription"], ["drainOneYear", "One-year cost"], ["drainFiveYears", "Five-year cost"], ["subscriptionWealth", "Illustrative invested value"]],
-      rule: "Yearly cost = monthly fee × 12 (or yearly fee × 1). Five-year cost = yearly cost × 5. The ten-year invested illustration adds each payment at the end of each billing period at an assumed 8% yearly return. It is not a promise or a recommendation."
-    },
-    {
-      key: "cart",
-      title: "Smart cart & impulse budget guard",
-      question: "If your cart is over budget, which item could you remove first, and why?",
-      results: [["cartStatus", "Budget status"], ["cartPayable", "Total payable"], ["cartTotal", "Items subtotal"], ["cartOfferDiscount", "Card offer applied"], ["cartShipping", "Shipping"], ["budgetRemaining", "Budget remaining"], ["needsShare", "Needs share"], ["wantsShare", "Wants share"]],
-      rule: "Items subtotal = sum of item prices. The card offer applies only when the subtotal reaches the minimum; the discount is capped at the subtotal. Shipping applies when the subtotal is below the free-shipping threshold, tested before the card discount. Total payable = subtotal − card offer + shipping. Budget remaining = budget − total payable. Wants share uses item prices before discounts; over 30% gets a caution."
-    },
-    {
-      key: "life",
-      title: "Work-time cost converter",
-      question: "Would you trade the work time shown for this item? What makes it worth it or not?",
-      results: [["lifeProduct", "Item"], ["lifeHourly", "Hourly value"], ["lifeNeeded", "Work time"], ["lifeDays", "Workdays"]],
-      rule: "Hourly value = monthly income ÷ hours worked per month. Life hours = item price ÷ hourly value. Workdays = life hours ÷ 8. This treats your time as an hourly exchange rate, not a claim that your life is only about money."
-    },
-    {
-      key: "cpu",
-      title: "Value estimator",
-      question: "How often will you realistically use the item, and how does that change its cost per use?",
-      results: [["cpuPerUse", "Cost per use"], ["cpuFuture", "Five-year illustration"], ["cpuVerdict", "Value check"]],
-      rule: "Cost per use = item cost ÷ estimated uses. Five-year illustration = cost × 1.08⁵. Verdict weights: under ₹25 per use = Ultra Value; ₹25–₹100 = Fair Value; over ₹100 = 24-Hour Cool-Down for a want, or Fair / Review for a need. These cut-offs are Pocketly rules of thumb, not facts about value."
-    },
-    {
-      key: "bundle",
-      title: "Bundle vs. single",
-      question: "Would you buy the extra items without the deal? Compare the bundle outflow with what you need.",
-      results: [["bundleSingleUnit", "Single unit"], ["bundleUnit", "Bundle unit"], ["bundleNeedCash", "Cost for needed items"], ["bundleCash", "Bundle outflow"], ["bundleVerdict", "Result"]],
-      rule: "Single item cost = single price × (1 − single discount % ÷ 100). Bundle unit price = bundle product cost ÷ number of items. Cost for needed items = single item cost × N + single shipping/fees. Bundle outflow = bundle product cost + bundle shipping/fees. Fees are entered for the whole transaction. If bundle outflow is not more than needed-only cost, it is a True Saver; otherwise it is an Overbuying Myth."
-    },
-    {
-      key: "split",
-      title: "Fair bank-offer split",
-      question: "Does sharing the offer make the deal fair for both shoppers? Use the amounts to explain.",
-      results: [["splitStatus", "Offer status"], ["splitDiscountApplied", "Discount applied"], ["splitShipping", "Shipping on pooled order"], ["splitYourShare", "Your discount share"], ["splitFriendShare", "Friend's discount share"], ["splitYouPay", "Your payment"], ["splitFriendPay", "Friend's payment"]],
-      rule: "Combined cart = your cart + friend's cart. The bank offer unlocks when combined cart ≥ minimum spend; discount applied = the smaller of the entered discount and the combined cart. Discount share is proportional to cart values or 50/50, as selected, and is capped by each person's cart value. Shipping is charged once on the pooled order when combined cart < free-shipping threshold and is split in proportion to cart values. Each person pays max(0, cart − discount share) + shipping share."
-    },
-    {
-      key: "repair",
-      title: "Repair vs. replace advisor",
-      question: "What else would you check—such as safety, warranty or likely future repairs—before choosing?",
-      results: [["repairRatio", "Repair cost vs replacement"], ["repairRemaining", "Estimated life remaining"], ["repairVerdict", "Result"]],
-      rule: "Repair ratio = repair cost ÷ replacement price × 100. Remaining life = (expected lifespan − current age) ÷ expected lifespan × 100. Pocketly's rule of thumb: repair when the ratio is under 50% and remaining life is over 25%. Always also check safety, parts availability and warranty."
+    drawerOpen: false,
+    toastTimer: null,
+    lastFocus: null,
+    modal: null
+  };
+
+  const now = () => (window.__POCKETLY_NOW__ ? new Date(window.__POCKETLY_NOW__) : new Date());
+  const todayOf = () => finance.todayIso(now());
+  const ctx = () => ({ now: now(), today: todayOf() });
+
+  /* ----------------------------- formatting ---------------------------- */
+
+  function money(value, options) {
+    const opts = options || {};
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    const absolute = Math.abs(number);
+    const hasPaise = Math.abs(absolute - Math.round(absolute)) >= 0.005 && opts.digits !== 0;
+    const digits = opts.digits !== undefined ? opts.digits : hasPaise ? 2 : 0;
+    const body = absolute.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const negative = number < -0.004;
+    const sign = negative ? "−" : opts.sign && number > 0.004 ? "+" : "";
+    return `${sign}₹${body}`;
+  }
+
+  function compactMoney(value) {
+    const abs = Math.abs(Number(value));
+    if (abs >= 10000000) return `₹${(value / 10000000).toFixed(1)}Cr`;
+    if (abs >= 100000) return `₹${(value / 100000).toFixed(1)}L`;
+    if (abs >= 1000) return `₹${(value / 1000).toFixed(1)}k`;
+    return `₹${Math.round(value)}`;
+  }
+
+  function pct(value, signed) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    const n = Number(value);
+    return `${signed && n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+  }
+
+  function shortDate(iso) {
+    const date = finance.parseIsoDate(iso);
+    if (!date) return String(iso || "—");
+    return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+
+  function shortDay(iso) {
+    const date = finance.parseIsoDate(iso);
+    if (!date) return String(iso || "—");
+    return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  }
+
+  function longDate(iso) {
+    const date = finance.parseIsoDate(iso);
+    if (!date) return "";
+    return date.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  }
+
+  function timeAgo(iso) {
+    const diff = now().getTime() - new Date(iso).getTime();
+    if (!Number.isFinite(diff)) return "unknown";
+    const minutes = Math.max(0, Math.floor(diff / 60000));
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+    const days = Math.floor(hours / 24);
+    return `${days} day${days === 1 ? "" : "s"} ago`;
+  }
+
+  function clockTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  }
+
+  function greeting() {
+    const hour = now().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
+  }
+
+  /* ------------------------------- DOM -------------------------------- */
+
+  function el(tag, attrs) {
+    const node = doc.createElement(tag);
+    const settings = attrs || {};
+    Object.keys(settings).forEach((key) => {
+      const value = settings[key];
+      if (value === null || value === undefined || value === false) return;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = String(value);
+      else if (key === "html") node.innerHTML = value; // static icon markup only
+      else if (key === "dataset") Object.assign(node.dataset, value);
+      else if (key === "style" && typeof value === "object") Object.assign(node.style, value);
+      else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+      else if (value === true) node.setAttribute(key, "");
+      else node.setAttribute(key, String(value));
+    });
+    for (let i = 2; i < arguments.length; i += 1) appendChild(node, arguments[i]);
+    return node;
+  }
+
+  function appendChild(parent, child) {
+    if (child === null || child === undefined || child === false) return;
+    if (Array.isArray(child)) {
+      child.forEach((item) => appendChild(parent, item));
+      return;
     }
-  ].map((tool) => ({
-    ...tool,
-    rule: `${tool.rule} Pocketly is a learning tool, not financial advice; results are estimates.`
-  }));
+    if (child instanceof Node) parent.appendChild(child);
+    else parent.appendChild(doc.createTextNode(String(child)));
+  }
 
-  let savedProgress = { version: 1, tools: {} };
+  function frag() {
+    const f = doc.createDocumentFragment();
+    for (let i = 0; i < arguments.length; i += 1) appendChild(f, arguments[i]);
+    return f;
+  }
 
-  function showToast(message) {
-    window.clearTimeout(toastTimer);
-    setText("toastMessage", message);
-    const toast = byId("toast");
+  const $ = (selector, root) => (root || doc).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || doc).querySelectorAll(selector));
+
+  /* --------------------------- persistence ---------------------------- */
+
+  function commit(nextData, options) {
+    state.data = nextData;
+    finance.saveState(window.localStorage, nextData);
+    if (options && options.toast) {
+      const notice = options.toast;
+      if (typeof notice === "string") showToast(notice);
+      else showToast(notice.message, notice.action);
+    }
+    render();
+    if (options && options.scrollChat) scrollChatToEnd();
+    if (options && options.focusComposer) {
+      const input = state.drawerOpen ? $("#assistantInputDrawer") : $("#assistantInputView");
+      if (input) input.focus();
+    }
+  }
+
+  function mutate(fn) {
+    const next = finance.clone(state.data);
+    fn(next);
+    next.meta.lastUpdatedAt = finance.isoNow(now());
+    return next;
+  }
+
+  function ctxFor() {
+    return ctx();
+  }
+
+  /* ------------------------------- toast ------------------------------ */
+
+  function showToast(message, action) {
+    const toast = $("#toast");
     if (!toast) return;
+    toast.textContent = "";
     toast.hidden = false;
-    requestAnimationFrame(() => toast.classList.add("visible"));
-    toastTimer = window.setTimeout(hideToast, 5200);
+    toast.appendChild(el("span", { text: message }));
+    if (action && action.label && typeof action.onClick === "function") {
+      const button = el("button", { type: "button", class: "link-btn", text: action.label });
+      button.addEventListener("click", () => {
+        hideToast();
+        action.onClick();
+      });
+      toast.appendChild(button);
+    }
+    const close = el("button", { type: "button", class: "toast-close", "aria-label": "Dismiss notification" });
+    close.appendChild(iconEl("close"));
+    close.addEventListener("click", hideToast);
+    toast.appendChild(close);
+    if (state.toastTimer) window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(hideToast, 7000);
   }
 
   function hideToast() {
-    const toast = byId("toast");
-    if (!toast) return;
-    toast.classList.remove("visible");
-    window.setTimeout(() => { if (!toast.classList.contains("visible")) toast.hidden = true; }, 220);
-  }
-
-  function readUnitOption(suffix) {
-    return {
-      brand: readText(`brand${suffix}`, `Option ${suffix}`),
-      price: readNumber(`price${suffix}`),
-      discount: readNumber(`discount${suffix}`),
-      fee: readNumber(`fee${suffix}`),
-      quantity: readNumber(`quantity${suffix}`),
-      accessories: readNumber(`accessories${suffix}`),
-      warrantyPlan: readNumber(`warrantyPlan${suffix}`),
-      returnFee: readNumber(`returnFee${suffix}`),
-      warrantyMonths: readNumber(`warrantyMonths${suffix}`)
-    };
-  }
-
-  // Tool 1: compare effective cost per unit, including add-ons and a paid warranty plan.
-  function getUnitResult() {
-    return core.calculateUnitPrices({
-      unit: byId("measurementUnit").value,
-      A: readUnitOption("A"),
-      B: readUnitOption("B")
-    });
-  }
-
-  function calculateUnitPrices() {
-    const result = getUnitResult();
-    const { A, B } = result;
-    const unitLabel = result.unit === "pieces" ? "piece" : result.unit;
-    document.querySelectorAll(".unit-abbr").forEach((node) => { node.textContent = unitLabel; });
-    [A, B].forEach((product) => {
-      setText(`net${product.suffix}`, formatMoney(product.net));
-      setText(`unit${product.suffix}`, product.perUnit === null ? "Enter quantity" : `${formatMoney(product.perUnit, 4)} / ${unitLabel}`);
-      const parts = [];
-      if (product.fee > 0) parts.push(`+ ${formatMoney(product.fee)} delivery/hidden fees`);
-      if (product.accessories > 0) parts.push(`+ ${formatMoney(product.accessories)} add-ons`);
-      if (product.warrantyPlan > 0) parts.push(`+ ${formatMoney(product.warrantyPlan)} warranty plan`);
-      parts.push(`Return/restocking fee ${formatMoney(product.returnFee)}`);
-      parts.push(`${product.warrantyMonths} month${product.warrantyMonths === 1 ? "" : "s"} warranty`);
-      setText(`unitNote${product.suffix}`, parts.join(" · "));
-    });
-
-    [A, B].forEach((product) => {
-      const isWinner = Boolean(result.winner && result.winner === product.suffix);
-      byId(`optionCard${product.suffix}`).classList.toggle("winner", isWinner);
-      byId(`badge${product.suffix}`).hidden = !isWinner;
-    });
-
-    const maxUnit = result.valid ? Math.max(A.perUnit, B.perUnit, Number.EPSILON) : 1;
-    byId("priceBarA").style.width = `${result.valid ? Math.max(3, (A.perUnit / maxUnit) * 100) : 0}%`;
-    byId("priceBarB").style.width = `${result.valid ? Math.max(3, (B.perUnit / maxUnit) * 100) : 0}%`;
-    byId("priceBarA").classList.toggle("secondary", Boolean(result.winner && result.winner !== "A"));
-    byId("priceBarB").classList.toggle("secondary", Boolean(result.winner && result.winner !== "B"));
-
-    if (!result.valid) {
-      setText("unitWinner", "Add a quantity above zero to compare these options.");
-      setText("unitSaving", "Both products need a valid net quantity.");
-      return;
+    const toast = $("#toast");
+    if (toast) {
+      toast.hidden = true;
+      toast.textContent = "";
     }
-    if (result.tie) {
-      setText("unitWinner", "A perfect tie. Both options cost the same per unit.");
-      setText("unitSaving", `Each costs ${formatMoney(A.perUnit, 4)} per ${unitLabel}.`);
-      return;
-    }
-
-    const winner = result.winner === "A" ? A : B;
-    setText("unitWinner", `${winner.brand} wins at ${formatMoney(winner.perUnit, 4)} per ${unitLabel}.`);
-    setText("unitSaving", `${result.savedPercent.toFixed(1)}% lower per unit · ${formatMoney(result.scaledSaving)} saved per ${result.scaleLabel}`);
-  }
-
-  // Tool 2: decode BOGO, capped cashback, and a "was-now" price claim.
-  function getPriceHistoryResult() {
-    const checkedOn = byId("priceCheckedOn")?.value || "";
-    return core.calculatePriceHistory({
-      current: readNumber("priceNow"),
-      was: readNumber("priceWas"),
-      typical: readNumber("priceTypical"),
-      low: readNumber("priceLow"),
-      checkedOn,
-      today: todayIso()
-    });
-  }
-
-  function calculateOffers() {
-    const bogo = core.calculateBogo({ buy: readNumber("buyX"), free: readNumber("getY"), price: readNumber("itemPrice") });
-    setText("bogoDiscount", bogo.totalItems > 0 ? `${bogo.discountPct.toFixed(1)}%` : "—");
-    setText("bogoUnit", bogo.totalItems > 0 ? formatMoney(bogo.unitPrice) : "—");
-    setText("bogoBill", formatMoney(bogo.bill));
-    setText("bogoCount", String(bogo.totalItems));
-
-    const cashback = core.calculateCashback({ bill: readNumber("cartBill"), pct: readNumber("cashbackPct"), cap: readNumber("cashbackCap") });
-    setText("advertisedPct", `${cashback.advertisedPct.toFixed(1)}%`);
-    setText("actualCashback", formatMoney(cashback.actual));
-    setText("cashbackDiscount", cashback.actualPct === null ? "—" : `${cashback.actualPct.toFixed(1)}%`);
-    setText("netPayable", formatMoney(cashback.payable));
-    setText("cashbackComparison", cashback.actualPct === null ? "Add a cart bill to compare" : `${cashback.actualPct.toFixed(1)}% actual rate`);
-    byId("cashbackVisual").style.width = cashback.advertisedPct > 0 && cashback.actualPct !== null ? `${clamp((cashback.actualPct / cashback.advertisedPct) * 100, 0, 100)}%` : "0%";
-
-    const price = getPriceHistoryResult();
-    setText("claimedDiscount", price.claimedDiscountPct === null ? "—" : `${price.claimedDiscountPct.toFixed(1)}%`);
-    setText("realDiscount", price.realDiscountPct === null ? "—" : `${price.realDiscountPct.toFixed(1)}%`);
-    let lowText = "Add 90-day low";
-    if (price.lowGapPct !== null) {
-      lowText = price.lowGapPct <= 0
-        ? `${Math.abs(price.lowGapPct).toFixed(1)}% at/below low`
-        : `${price.lowGapPct.toFixed(1)}% above low`;
-    }
-    setText("priceVsLow", lowText);
-    const dateText = price.daysOld !== null && price.daysOld >= 0 ? formatIsoDate(byId("priceCheckedOn").value) : "";
-    setText("priceFreshness", `${price.freshness.label} · ${price.freshness.detail}${dateText ? ` (${dateText})` : ""}`);
-    const freshnessNode = byId("priceFreshness");
-    freshnessNode.dataset.freshness = price.freshness.code;
-    const verdictNode = byId("saleVerdict");
-    setText("saleVerdict", price.label);
-    verdictNode.className = `suite-verdict mt-3${price.tone === "warn" ? " amber" : price.tone === "bad" ? " crimson" : ""}`;
-    setText("priceAdvice", price.advice);
-  }
-
-  // Tool 3: checked tactics update both the tactile cards and six-step risk meter.
-  function calculateTrapScore() {
-    const checks = [...document.querySelectorAll("[data-trap]")];
-    const result = core.calculateTrapScore(checks.filter((check) => check.checked).length);
-    setText("trapCount", `${result.count} / ${result.max}`);
-    document.querySelectorAll("[data-risk-segment]").forEach((segment, index) => {
-      segment.classList.remove("active", "low", "medium", "high");
-      if (index < result.count) segment.classList.add("active", result.level);
-    });
-    checks.forEach((check) => {
-      const card = check.closest(".trap-card");
-      card.classList.toggle("is-checked", check.checked);
-      card.classList.toggle("high-risk", check.checked && result.level === "high");
-    });
-    const badge = byId("riskBadge");
-    badge.className = `risk-badge ${result.level === "low" ? "" : result.level}`;
-    setText("riskBadge", result.badge);
-    setText("riskMessage", result.message);
-    byId("riskProgress").setAttribute("aria-valuenow", String(result.count));
-  }
-
-  // Tool 4: a per-use estimate and compound-growth comparison make opportunity cost tangible.
-  function calculateValue() {
-    const result = core.calculateValue({
-      cost: readNumber("totalCost"),
-      uses: readNumber("estimatedUses"),
-      category: byId("purchaseCategory").value
-    });
-    setText("costPerUse", result.perUse === null ? "Enter uses" : formatMoney(result.perUse));
-    setText("opportunityCost", formatMoney(result.futureValue));
-    setText("spendToday", formatMoney(result.cost));
-    setText("investedValue", formatMoney(result.futureValue));
-    const barMax = Math.max(result.futureValue, result.cost, 1);
-    byId("spendBar").style.width = `${Math.max(3, (result.cost / barMax) * 100)}%`;
-    byId("investedBar").style.width = `${Math.max(3, (result.futureValue / barMax) * 100)}%`;
-    byId("cooldownAlert").hidden = !result.cooldown;
-    const note = byId("valueNote");
-    note.hidden = result.cooldown;
-    if (result.cooldown) return;
-    if (result.uses <= 0) setText("valueNote", "Enter at least one realistic use to calculate cost per use.");
-    else setText("valueNote", result.category === "want" ? "Does your estimate of how often you will use it feel realistic?" : "For an essential purchase, check that this fits your available budget.");
-  }
-
-  // Tool 5: compare old and new packs on a common unit basis.
-  function getShrinkResult() {
-    return core.calculateShrinkflation({
-      oldQuantity: readNumber("oldQuantity"),
-      newQuantity: readNumber("newQuantity"),
-      oldPrice: readNumber("oldPrice"),
-      newPrice: readNumber("newPrice")
-    });
-  }
-
-  function calculateShrinkflation() {
-    const unit = byId("shrinkUnit").value;
-    const unitLabel = unit === "pieces" ? "piece" : unit;
-    const result = getShrinkResult();
-    setText("oldUnitPrice", result.oldUnit === null ? "Enter quantity" : `${formatMoney(result.oldUnit, 4)} / ${unitLabel}`);
-    setText("newUnitPrice", result.newUnit === null ? "Enter quantity" : `${formatMoney(result.newUnit, 4)} / ${unitLabel}`);
-    setText("weightLost", result.quantityLostPct === null ? "—" : `${result.quantityLostPct.toFixed(1)}%`);
-    setText("hiddenHike", result.hiddenHikePct === null ? "—" : `${result.hiddenHikePct.toFixed(1)}%`);
-    const alert = byId("shrinkAlert");
-    alert.textContent = result.alert;
-    alert.className = `mt-2 text-sm font-extrabold ${result.increased ? "text-amber-200" : "text-emerald-200"}`;
-  }
-
-  // Tool 6: a transparent annualized estimate of the added EMI/BNPL cost.
-  function calculateEmi() {
-    const result = core.calculateEmi({
-      price: readNumber("emiPrice"),
-      months: readNumber("emiMonths"),
-      processingFee: readNumber("processingFee"),
-      chargesPct: readNumber("hiddenCharges"),
-      foregoneDiscount: readNumber("foregoneDiscount")
-    });
-    setText("emiTrueTotal", formatMoney(result.total));
-    setText("emiExtra", formatMoney(result.extras));
-    setText("emiAnnualRate", result.annualRate === null || !Number.isFinite(result.annualRate) ? "Add price & tenure" : `${result.annualRate.toFixed(1)}%`);
-  }
-
-  // Tool 7: convert any billing cycle to a repeated contribution schedule.
-  function calculateSubscription() {
-    const name = readText("serviceName", "This subscription");
-    const result = core.calculateSubscription({ fee: readNumber("subscriptionFee"), cycle: byId("billingCycle").value });
-    setText("subscriptionLabel", `${name} · ${formatMoney(result.fee)} / ${result.yearly ? "year" : "month"}`);
-    setText("drainOneYear", formatMoney(result.annualCost));
-    setText("drainFiveYears", formatMoney(result.fiveYearCost));
-    setText("subscriptionWealth", formatMoney(result.futureValue));
-  }
-
-  function renderCartItems() {
-    const list = byId("cartItems");
-    list.replaceChildren();
-    cartItems.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "cart-item";
-      const details = document.createElement("div");
-      details.className = "min-w-0";
-      const title = document.createElement("p");
-      title.className = "truncate text-xs font-bold text-zinc-100";
-      title.textContent = item.name;
-      const category = document.createElement("span");
-      category.className = `mt-1 inline-block text-[.62rem] font-bold uppercase tracking-wide ${item.type === "need" ? "text-emerald-200" : "text-amber-200"}`;
-      category.textContent = item.type;
-      details.append(title, category);
-      const right = document.createElement("div");
-      right.className = "flex shrink-0 items-center gap-2";
-      const price = document.createElement("strong");
-      price.className = "tabular-nums text-xs text-zinc-200";
-      price.textContent = formatMoney(item.price);
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "cart-remove";
-      remove.textContent = "Remove";
-      remove.setAttribute("aria-label", `Remove ${item.name}`);
-      remove.dataset.removeCartItem = String(item.id);
-      right.append(price, remove);
-      row.append(details, right);
-      list.append(row);
-    });
-    byId("cartEmpty").hidden = cartItems.length > 0;
-  }
-
-  // Tool 8: multi-item cart with a minimum-spend card offer and a free-shipping threshold.
-  function getCartResult() {
-    return core.calculateCart({
-      items: cartItems,
-      budget: readNumber("targetBudget"),
-      freeShippingThreshold: readNumber("cartFreeShippingThreshold"),
-      shippingFee: readNumber("cartShippingFee"),
-      offerMin: readNumber("cartOfferMin"),
-      cardDiscount: readNumber("cartCardDiscount")
-    });
-  }
-
-  function calculateCart() {
-    const result = getCartResult();
-    setText("cartTotal", formatMoney(result.subtotal));
-    setText("cartOfferDiscount", formatMoney(result.appliedOffer));
-    setText("cartShipping", formatMoney(result.shipping));
-    setText("cartPayable", formatMoney(result.payable));
-    setText("budgetRemaining", formatMoney(result.budgetRemaining));
-    setText("budgetPercent", `${result.spentPct.toFixed(1)}%`);
-    setText("needsShare", `${result.needsPct.toFixed(1)}%`);
-    setText("wantsShare", `${result.wantsPct.toFixed(1)}%`);
-    byId("budgetBar").style.width = `${clamp(result.spentPct, 0, 100)}%`;
-    byId("budgetBar").classList.toggle("secondary", result.overBudget);
-    const status = byId("cartStatus");
-    status.className = `risk-badge${result.tone === "high" ? " high" : result.tone === "medium" ? " medium" : ""}`;
-    setText("cartStatus", result.status);
-    const warning = byId("cartWarning");
-    warning.hidden = !result.warning;
-    if (result.overBudget && result.tooManyWants) setText("cartWarningText", result.warning);
-    else if (result.overBudget) setText("cartWarningText", `Your cart is ${formatMoney(Math.max(0, result.payable - result.budget))} over budget after discounts and shipping. Review the list before checkout.`);
-    else if (result.tooManyWants) setText("cartWarningText", result.warning);
-
-    const hints = [];
-    if (result.subtotal > 0 && !result.offerUnlocked) hints.push(`Add ${formatMoney(result.offerGap)} more in items to unlock the card offer.`);
-    else if (result.offerUnlocked) hints.push(`Card offer unlocked: ${formatMoney(result.appliedOffer)} off.`);
-    if (result.premiumShippingDue) hints.push(`Shipping applies because items are below ${formatMoney(result.freeShippingThreshold)}.`);
-    else if (result.subtotal > 0) hints.push("Free shipping threshold met on items before the card discount.");
-    setText("cartRulesHint", hints.join(" "));
-  }
-
-  function addCartItem(event) {
-    event.preventDefault();
-    const name = byId("cartItemName").value.trim();
-    const price = Number(byId("cartItemPrice").value);
-    if (!name || !Number.isFinite(price) || price <= 0) {
-      showToast("Enter an item name and a price greater than ₹0.");
-      return;
-    }
-    cartItems.push({ id: nextCartItemId++, name, price, type: byId("cartItemType").value });
-    byId("cartForm").reset();
-    renderCartItems();
-    recalculateAll();
-  }
-
-  function getLifeResult() {
-    return core.calculateLife({ price: readNumber("lifePrice"), income: readNumber("lifeIncome"), hours: readNumber("lifeHours") });
-  }
-  function getCpuResult() {
-    return core.calculateCpu({ cost: readNumber("cpuCost"), uses: readNumber("cpuUses"), want: byId("cpuWant").getAttribute("aria-pressed") === "true" });
-  }
-  function getBundleResult() {
-    return core.calculateBundle({
-      single: readNumber("bundleSingle"),
-      singleDiscount: readNumber("bundleDiscount"),
-      isCombo: byId("bundleComboType").getAttribute("aria-pressed") === "true",
-      paid: readNumber("bundlePaid"),
-      free: readNumber("bundleFree"),
-      need: readNumber("bundleNeed"),
-      combo: readNumber("bundleCombo"),
-      singleFees: readNumber("bundleSingleFees"),
-      bundleFees: readNumber("bundleBundleFees")
-    });
-  }
-  function getSplitResult() {
-    return core.calculateSplit({
-      you: readNumber("splitYou"),
-      friend: readNumber("splitFriend"),
-      threshold: readNumber("splitThreshold"),
-      discount: readNumber("splitDiscount"),
-      equal: byId("splitEqual").getAttribute("aria-pressed") === "true",
-      freeShippingThreshold: readNumber("splitFreeShippingThreshold"),
-      shippingFee: readNumber("splitShippingFee")
-    });
-  }
-  function getRepairResult() {
-    return core.calculateRepair({
-      cost: readNumber("repairCost"),
-      replacement: readNumber("repairNew"),
-      age: readNumber("repairAge"),
-      life: readNumber("repairLife")
-    });
-  }
-
-  function calculateSuiteTools() {
-    try {
-      const life = getLifeResult();
-      setText("lifeHourly", formatMoney(life.hourly));
-      setText("lifeNeeded", `${life.wholeHours}h ${life.minutes}m`);
-      setText("lifeDays", `${life.workdays.toFixed(1)} workdays`);
-      setText("lifeProduct", readText("lifeName", "This item"));
-      setText("lifePrompt", `Is this item worth ${life.wholeHours}h ${life.minutes}m of your life?`);
-      byId("lifeBar").style.width = `${clamp(life.lifeNeeded / 40 * 100, 0, 100)}%`;
-
-      const cpu = getCpuResult();
-      setText("cpuPerUse", cpu.perUse === null ? "Enter uses" : formatMoney(cpu.perUse));
-      setText("cpuFuture", formatMoney(cpu.futureValue));
-      setText("cpuVerdict", cpu.verdict);
-
-      const bundle = getBundleResult();
-      setText("bundleSingleUnit", formatMoney(bundle.discountedSingle));
-      setText("bundleUnit", bundle.bundleProduct > 0 || bundle.itemCount > 0 ? formatMoney(bundle.bundleUnit) : "—");
-      setText("bundleNeedCash", formatMoney(bundle.needCash));
-      setText("bundleCash", formatMoney(bundle.bundleCash));
-      setText("bundleVerdict", bundle.verdict);
-      byId("bundleVerdict").className = "suite-verdict mt-5" + (bundle.trueSaver ? "" : " amber");
-
-      const split = getSplitResult();
-      setText("splitStatus", split.unlocked ? `Offer Unlocked! · Combined cart ${formatMoney(split.combined)}` : `Add ${formatMoney(split.gap)} more to unlock`);
-      byId("splitStatus").className = "suite-verdict" + (split.unlocked ? "" : " amber");
-      byId("splitBar").style.width = `${clamp(split.combined / Math.max(split.threshold, 1) * 100, 0, 100)}%`;
-      setText("splitDiscountApplied", formatMoney(split.discountApplied));
-      setText("splitShipping", formatMoney(split.shipping));
-      setText("splitYourShare", formatMoney(split.yourShare));
-      setText("splitFriendShare", formatMoney(split.friendShare));
-      setText("splitYouPay", formatMoney(split.youPay));
-      setText("splitFriendPay", formatMoney(split.friendPay));
-
-      const repair = getRepairResult();
-      setText("repairRatio", `${repair.ratio.toFixed(1)}%`);
-      setText("repairRemaining", `${repair.remainingPct.toFixed(1)}%`);
-      setText("repairVerdict", repair.verdict);
-      byId("repairVerdict").className = "suite-verdict mt-5" + (repair.repair ? "" : " amber");
-    } catch (error) {
-      console.error("Pocketly tool error:", error);
-      showToast("A tool could not be calculated. Check the entered values.");
+    if (state.toastTimer) {
+      window.clearTimeout(state.toastTimer);
+      state.toastTimer = null;
     }
   }
 
-  function updateSavingsPill() {
-    let total = 0;
-    const unit = getUnitResult();
-    if (unit.winner) total += unit.difference * Math.min(unit.A.quantity, unit.B.quantity);
+  /* ------------------------------- theme ------------------------------ */
 
-    const bogo = core.calculateBogo({ buy: readNumber("buyX"), free: readNumber("getY"), price: readNumber("itemPrice") });
-    total += bogo.getY * bogo.price;
-
-    const cashback = core.calculateCashback({ bill: readNumber("cartBill"), pct: readNumber("cashbackPct"), cap: readNumber("cashbackCap") });
-    total += cashback.actual;
-
-    const shrink = getShrinkResult();
-    if (shrink.hiddenHikePct !== null && shrink.hiddenHikePct > 0 && shrink.newUnit !== null) total += (shrink.newUnit - shrink.oldUnit) * shrink.newQuantity;
-
-    const price = getPriceHistoryResult();
-    if (price.valid && price.status === "deal" && price.realDiscountPct > 0) total += price.typical - price.current;
-
-    const split = getSplitResult();
-    total += split.discountApplied;
-
-    const bundle = getBundleResult();
-    if (bundle.trueSaver) total += bundle.saving;
-
-    const repair = getRepairResult();
-    if (repair.repair) total += repair.replacement - repair.repairCost;
-
-    const active = total > 0.004;
-    setText("smartSavingsValue", formatMoney(total));
-    setText("smartSavingsMeta", active ? "Potential savings across your comparisons" : "Add prices to find potential savings");
-    byId("savingsPill").classList.toggle("savings-active", active);
+  function applyTheme(theme) {
+    if (theme === "dark") doc.documentElement.setAttribute("data-theme", "dark");
+    else doc.documentElement.removeAttribute("data-theme");
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0e1512" : "#f6f3ec");
+    const label = $("[data-theme-label]");
+    if (label) label.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    const toggleIcon = $(".theme-toggle [data-icon]");
+    if (toggleIcon) {
+      toggleIcon.innerHTML = ICONS[theme === "dark" ? "sun" : "moon"];
+    }
   }
 
-  function createRuleNotes() {
-    toolDefinitions.forEach((tool) => {
-      const panel = byId(`panel-${tool.key}`);
-      if (!panel) return;
-      const details = document.createElement("details");
-      details.className = "rule-note glass-panel mt-4 rounded-2xl p-4 sm:p-5";
-      details.dataset.ruleNote = tool.key;
-      const summary = document.createElement("summary");
-      summary.textContent = "How this estimate works (and what it cannot tell you)";
-      const paragraph = document.createElement("p");
-      paragraph.textContent = tool.rule;
-      details.append(summary, paragraph);
-      panel.append(details);
+  function toggleTheme() {
+    const isDark = doc.documentElement.getAttribute("data-theme") === "dark";
+    const nextTheme = isDark ? "light" : "dark";
+    try { window.localStorage.setItem(THEME_KEY, nextTheme); } catch (error) { /* ignore */ }
+    applyTheme(nextTheme);
+  }
+
+  function hydrateStaticIcons() {
+    $$("[data-icon]").forEach((node) => {
+      const name = node.getAttribute("data-icon");
+      if (ICONS[name] && !node.firstChild) node.innerHTML = ICONS[name];
     });
   }
 
-  function createReflectionBoxes() {
-    const template = byId("reflectionTemplate");
-    toolDefinitions.forEach((tool) => {
-      const panel = byId(`panel-${tool.key}`);
-      const reflection = template.content.firstElementChild.cloneNode(true);
-      const question = reflection.querySelector("[data-reflection-question]");
-      const label = reflection.querySelector("[data-reflection-label]");
-      const textarea = reflection.querySelector("[data-reflection]");
-      const headingId = `reflection-heading-${tool.key}`;
-      const reflectionId = `reflection-${tool.key}`;
-      reflection.id = `reflection-box-${tool.key}`;
-      reflection.hidden = true;
-      reflection.setAttribute("aria-labelledby", headingId);
-      reflection.querySelector(".eyebrow").id = headingId;
-      question.textContent = tool.question;
-      label.htmlFor = reflectionId;
-      textarea.id = reflectionId;
-      textarea.dataset.reflection = tool.key;
-      textarea.setAttribute("aria-label", `Decision notes for ${tool.title}`);
-      panel.append(reflection);
+  /* ------------------------------ chrome ------------------------------ */
+
+  function renderChrome() {
+    const current = PAGE_META[state.view] || PAGE_META.home;
+    const title = $("#pageTitle");
+    const subtitle = $("#pageSubtitle");
+    if (title) title.textContent = current.title;
+    if (subtitle) subtitle.textContent = current.subtitle;
+
+    $$("[data-nav]").forEach((node) => {
+      const isActive = node.getAttribute("data-nav") === state.view;
+      node.classList.toggle("active", isActive);
+      if (node.classList.contains("nav-item") || node.classList.contains("bottom-item")) {
+        if (isActive) node.setAttribute("aria-current", "page");
+        else node.removeAttribute("aria-current");
+      }
+    });
+    $$(".view").forEach((section) => {
+      section.hidden = section.getAttribute("data-view") !== state.view;
+    });
+
+    const fresh = finance.dataFreshness(state.data, now());
+    const chip = $("#freshnessChip");
+    if (chip) {
+      chip.classList.toggle("is-stale", Boolean(fresh.stale));
+      chip.textContent = fresh.lastSyncedAt
+        ? `${fresh.stale ? "Data stale" : "Synced"} · ${timeAgo(fresh.lastSyncedAt)}`
+        : "Never synced";
+      chip.setAttribute("aria-label", fresh.stale ? "Data is stale. Open Accounts and Security to sync." : "Data is fresh. Open Accounts and Security.");
+    }
+
+    const drawer = $("#assistantDrawer");
+    if (drawer) drawer.hidden = !state.drawerOpen;
+    doc.body.classList.toggle("drawer-open", state.drawerOpen);
+
+    renderRefreshButtonTimestamps();
+  }
+
+  function renderRefreshButtonTimestamps() {
+    // Reserved for elements that show relative times outside the main views.
+  }
+
+  /* --------------------------- conversation --------------------------- */
+
+  function renderMessages() {
+    ["#drawerMessages", "#assistantMessages"].forEach((selector) => {
+      const container = $(selector);
+      if (!container) return;
+      container.textContent = "";
+      const messages = state.data.messages || [];
+      messages.forEach((message) => container.appendChild(buildMessage(message)));
+      if (!messages.length) {
+        container.appendChild(el("div", { class: "empty-state" }, el("strong", { text: "No messages yet" }), el("p", { text: "Ask about spending, bills, goals or a change you want to make." })));
+      }
     });
   }
 
-  function readSavedProgress() {
-    try {
-      const stored = window.localStorage.getItem(progressStorageKey);
-      if (!stored) return { version: 1, tools: {} };
-      const parsed = JSON.parse(stored);
-      if (!parsed || parsed.version !== 1 || !parsed.tools || typeof parsed.tools !== "object") return { version: 1, tools: {} };
-      const tools = {};
-      toolDefinitions.forEach((tool) => {
-        const entry = parsed.tools[tool.key];
-        if (!entry || typeof entry !== "object" || entry.used !== true) return;
-        const snapshot = Array.isArray(entry.snapshot)
-          ? entry.snapshot.filter((item) => item && typeof item.label === "string" && typeof item.value === "string")
-          : [];
-        tools[tool.key] = {
-          used: true,
-          reflection: typeof entry.reflection === "string" ? entry.reflection : "",
-          snapshot
-        };
+  function scrollChatToEnd() {
+    ["#drawerMessages", "#assistantMessages"].forEach((selector) => {
+      const container = $(selector);
+      if (container) container.scrollTop = container.scrollHeight;
+    });
+  }
+
+  function buildMessage(message) {
+    const isUser = message.role === "user";
+    const body = el("div", { class: "msg-body" });
+    body.appendChild(el("div", { class: "bubble", text: message.text }));
+    const blocks = Array.isArray(message.blocks) ? message.blocks : [];
+    blocks.forEach((block) => {
+      const node = buildBlock(block);
+      if (node) body.appendChild(node);
+    });
+    if (Array.isArray(message.toolCalls) && message.toolCalls.length) {
+      const trace = el("details", { class: "trace" });
+      trace.appendChild(el("summary", { text: `Verified with ${message.toolCalls.length} tool${message.toolCalls.length === 1 ? "" : "s"}` }));
+      const line = el("div");
+      message.toolCalls.forEach((call) => {
+        line.appendChild(el("code", { text: `${call.name} · ${call.ok ? "ok" : "no data"}` }));
       });
-      return { version: 1, tools };
-    } catch (error) {
-      console.warn("Saved progress could not be read; continuing without it.", error);
-      return { version: 1, tools: {} };
+      trace.appendChild(line);
+      body.appendChild(trace);
+    }
+    body.appendChild(el("span", { class: "msg-time", text: clockTime(message.createdAt) }));
+    if (isUser) {
+      return el("div", { class: "msg user" }, body);
+    }
+    const avatar = el("span", { class: "msg-avatar", "aria-hidden": "true" });
+    avatar.appendChild(iconEl("sparkles"));
+    return el("div", { class: "msg assistant" }, avatar, body);
+  }
+
+  function buildBlock(block) {
+    if (!block || typeof block !== "object") return null;
+    switch (block.type) {
+      case "metric_grid": return buildMetricGrid(block);
+      case "progress_list": return buildProgressList(block);
+      case "donut_chart": return buildDonutBlock(block);
+      case "bar_chart": return buildBarBlock(block);
+      case "line_chart": return buildLineBlock(block);
+      case "table": return buildTableBlock(block);
+      case "callout": return buildCallout(block);
+      case "chips": return buildChips(block);
+      case "confirmation": return buildConfirmation(block.actionId);
+      default: return null;
     }
   }
 
-  function writeSavedProgress() {
-    try {
-      window.localStorage.setItem(progressStorageKey, JSON.stringify(savedProgress));
-    } catch (error) {
-      console.warn("Saved progress could not be written; the app will continue without saving.", error);
-    }
+  function buildMetricGrid(block) {
+    const grid = el("div", { class: "block-metrics" });
+    (block.items || []).forEach((item) => {
+      const tone = item.tone && item.tone !== "neutral" ? ` tone-${item.tone}` : "";
+      grid.appendChild(el("div", { class: `block-metric${tone}` },
+        el("div", { class: "bm-label", text: item.label }),
+        el("div", { class: "bm-value", text: item.value }),
+        item.hint ? el("div", { class: "bm-hint", text: item.hint }) : null
+      ));
+    });
+    return el("div", { class: "block-card" }, grid);
   }
 
-  function snapshotForTool(tool) {
-    return tool.results.map(([id, label]) => ({
-      label,
-      value: byId(id)?.textContent.trim() || "—"
+  function progressItem(item, showValue) {
+    const ratio = item.max > 0 ? Math.max(0, Math.min(100, (item.value / item.max) * 100)) : 0;
+    const tone = item.tone && item.tone !== "neutral" ? ` tone-${item.tone}` : "";
+    return el("div", { class: "progress-item" },
+      el("div", { class: "bar-head" },
+        el("strong", { text: item.label }),
+        el("span", { text: showValue ? item.valueLabel || money(item.value) : item.valueLabel || money(item.value) })
+      ),
+      el("div", { class: "bar-track" },
+        el("div", { class: `bar-fill${tone}`, style: { width: `${ratio}%` } })
+      ),
+      item.note ? el("div", { class: "small muted", style: { marginTop: "4px" }, text: item.note }) : null
+    );
+  }
+
+  function buildProgressList(block) {
+    const card = el("div", { class: "block-card" });
+    if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
+    const list = el("div", { class: "progress-list" });
+    (block.items || []).forEach((item) => list.appendChild(progressItem(item, true)));
+    card.appendChild(list);
+    return card;
+  }
+
+  function buildBarBlock(block) {
+    if (Array.isArray(block.items) && block.items.length) return buildProgressList(block);
+    const card = el("div", { class: "block-card" });
+    if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
+    const list = el("div", { class: "progress-list" });
+    const values = (block.values || block.data || []).map((value) => Number(value) || 0);
+    const max = Math.max(1, ...values);
+    const labels = block.labels || [];
+    values.forEach((value, index) => {
+      list.appendChild(progressItem({ label: labels[index] || `Item ${index + 1}`, value, max, valueLabel: money(value), color: block.color }, true));
+    });
+    card.appendChild(list);
+    return card;
+  }
+
+  function svgEl(tag, attrs) {
+    const node = doc.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach((key) => node.setAttribute(key, String(attrs[key])));
+    return node;
+  }
+
+  function buildDonutBlock(block) {
+    const card = el("div", { class: "block-card" });
+    if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
+    const segments = (block.segments || []).filter((segment) => Number(segment.value) > 0);
+    const total = segments.reduce((sum, segment) => sum + Number(segment.value), 0);
+    const wrap = el("div", { class: "donut-wrap" });
+    const donut = el("div", { class: "donut" });
+    const svg = svgEl("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": block.title || "Spending breakdown" });
+    const radius = 46;
+    const circumference = 2 * Math.PI * radius;
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 60, r: radius, fill: "none", stroke: "var(--surface-3)", "stroke-width": 14 }));
+    let offset = 0;
+    segments.forEach((segment) => {
+      const fraction = total > 0 ? Number(segment.value) / total : 0;
+      const dash = fraction * circumference;
+      const circle = svgEl("circle", {
+        cx: 60, cy: 60, r: radius, fill: "none", stroke: segment.color || "#9a8c7a", "stroke-width": 14,
+        "stroke-dasharray": `${Math.max(0, dash - 1.5)} ${circumference}`, "stroke-dashoffset": -offset, "stroke-linecap": "butt"
+      });
+      const title = svgEl("title", {});
+      title.textContent = `${segment.label}: ${money(segment.value)}`;
+      circle.appendChild(title);
+      svg.appendChild(circle);
+      offset += dash;
+    });
+    donut.appendChild(svg);
+    donut.appendChild(el("div", { class: "donut-center" },
+      el("span", { text: block.centerLabel || "Total" }),
+      el("strong", { text: block.centerValue || money(total) })
+    ));
+    wrap.appendChild(donut);
+    const legend = el("div", { class: "legend" });
+    segments.slice(0, 7).forEach((segment) => {
+      legend.appendChild(el("div", { class: "legend-item" },
+        el("span", { class: "legend-dot", style: { background: segment.color || "#9a8c7a" } }),
+        el("span", { class: "legend-name", text: segment.label }),
+        el("span", { class: "legend-val", text: money(segment.value) })
+      ));
+    });
+    wrap.appendChild(legend);
+    card.appendChild(wrap);
+    return card;
+  }
+
+  function buildLineBlock(block) {
+    const card = el("div", { class: "block-card" });
+    if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
+    const labels = block.labels || [];
+    const series = (block.series || []).map((item) => ({
+      name: item.name || "Series", color: item.color || "#1f5f4a",
+      values: (item.values || []).map((value) => (Number.isFinite(Number(value)) ? Number(value) : 0))
     }));
-  }
-
-  function renderReport() {
-    const container = byId("reportEntries");
-    const emptyMessage = byId("reportEmpty");
-    while (container.firstChild) container.removeChild(container.firstChild);
-    const usedTools = toolDefinitions.filter((tool) => savedProgress.tools[tool.key]?.used);
-    emptyMessage.hidden = usedTools.length > 0;
-    usedTools.forEach((tool) => {
-      const entry = savedProgress.tools[tool.key];
-      const article = document.createElement("article");
-      article.className = "report-entry rounded-2xl border border-emerald-100/10 bg-black/20 p-4 sm:p-5";
-      const heading = document.createElement("h3");
-      heading.className = "display-font text-lg font-bold text-emerald-100";
-      heading.textContent = tool.title;
-      article.append(heading);
-
-      const results = document.createElement("dl");
-      results.className = "report-results mt-3 grid gap-2 sm:grid-cols-2";
-      entry.snapshot.forEach((item) => {
-        const row = document.createElement("div");
-        const term = document.createElement("dt");
-        const value = document.createElement("dd");
-        term.textContent = item.label;
-        value.textContent = item.value;
-        row.append(term, value);
-        results.append(row);
+    const all = series.reduce((acc, item) => acc.concat(item.values), []);
+    if (!all.length) {
+      card.appendChild(el("div", { class: "empty-state" }, el("p", { text: "No points to chart." })));
+      return card;
+    }
+    let min = Math.min(...all);
+    let max = Math.max(...all);
+    if (min === max) { min -= 1; max += 1; }
+    const span = max - min;
+    min -= span * 0.06;
+    max += span * 0.06;
+    const width = 520;
+    const height = 200;
+    const padL = 12;
+    const padR = 12;
+    const padT = 14;
+    const padB = 26;
+    const count = Math.max(...series.map((item) => item.values.length), 1);
+    const xAt = (index) => padL + (count === 1 ? (width - padL - padR) / 2 : (index / (count - 1)) * (width - padL - padR));
+    const yAt = (value) => padT + ((max - value) / (max - min)) * (height - padT - padB);
+    const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "line-chart", role: "img", "aria-label": block.title || "Projection chart" });
+    const gridColor = "var(--line)";
+    const mutedColor = "var(--muted)";
+    for (let g = 0; g <= 3; g += 1) {
+      const y = padT + (g / 3) * (height - padT - padB);
+      svg.appendChild(svgEl("line", { x1: padL, x2: width - padR, y1: y, y2: y, stroke: gridColor, "stroke-width": 1 }));
+      const value = max - (g / 3) * (max - min);
+      const text = svgEl("text", { x: padL, y: y - 4, "font-size": 10, fill: mutedColor });
+      text.textContent = compactMoney(value);
+      svg.appendChild(text);
+    }
+    if (min < 0 && max > 0) {
+      svg.appendChild(svgEl("line", { x1: padL, x2: width - padR, y1: yAt(0), y2: yAt(0), stroke: "var(--danger)", "stroke-width": 1, "stroke-dasharray": "4 4" }));
+    }
+    series.forEach((item) => {
+      if (!item.values.length) return;
+      const points = item.values.map((value, index) => `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(" ");
+      if (item.values.length === 1) {
+        svg.appendChild(svgEl("circle", { cx: xAt(0), cy: yAt(item.values[0]), r: 4, fill: item.color }));
+      } else {
+        svg.appendChild(svgEl("polyline", { points, fill: "none", stroke: item.color, "stroke-width": 2.4, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      }
+      const lastIndex = item.values.length - 1;
+      svg.appendChild(svgEl("circle", { cx: xAt(lastIndex), cy: yAt(item.values[lastIndex]), r: 3.5, fill: item.color }));
+    });
+    const labelEvery = Math.max(1, Math.ceil(count / 5));
+    labels.forEach((label, index) => {
+      if (index % labelEvery !== 0 && index !== labels.length - 1) return;
+      const text = svgEl("text", { x: xAt(index), y: height - 7, "font-size": 10, fill: mutedColor, "text-anchor": index === 0 ? "start" : index === labels.length - 1 ? "end" : "middle" });
+      text.textContent = label;
+      svg.appendChild(text);
+    });
+    card.appendChild(svg);
+    if (series.length > 1) {
+      const legend = el("div", { class: "chart-legend" });
+      series.forEach((item) => {
+        legend.appendChild(el("span", {}, el("i", { style: { background: item.color } }), item.name));
       });
-      article.append(results);
-
-      const reflectionHeading = document.createElement("h4");
-      reflectionHeading.className = "mt-4 text-xs font-extrabold uppercase tracking-wide text-amber-200";
-      reflectionHeading.textContent = "Decision notes";
-      const question = document.createElement("p");
-      question.className = "mt-2 text-sm font-semibold text-zinc-200";
-      question.textContent = tool.question;
-      const answer = document.createElement("p");
-      answer.className = "report-answer mt-2 text-sm leading-6 text-zinc-300";
-      answer.textContent = entry.reflection || "No decision notes written yet.";
-      article.append(reflectionHeading, question, answer);
-      container.append(article);
-    });
+      card.appendChild(legend);
+    }
+    return card;
   }
 
-  function recordToolUse(key) {
-    const tool = toolDefinitions.find((item) => item.key === key);
-    if (!tool) return;
-    const previous = savedProgress.tools[key];
-    savedProgress.tools[key] = {
-      used: true,
-      reflection: byId(`reflection-${key}`)?.value ?? previous?.reflection ?? "",
-      snapshot: snapshotForTool(tool)
+  function buildTableBlock(block) {
+    const card = el("div", { class: "block-card" });
+    if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
+    const columns = block.columns || [];
+    const rows = block.rows || [];
+    if (!rows.length) {
+      card.appendChild(el("div", { class: "small muted", text: "No rows to show." }));
+      return card;
+    }
+    const wrap = el("div", { class: "block-table-wrap" });
+    const table = el("table", { class: "block-table" });
+    const thead = el("thead");
+    const headRow = el("tr");
+    columns.forEach((column) => headRow.appendChild(el("th", { class: column.align === "right" ? "align-right" : "", text: column.label })));
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = el("tbody");
+    rows.forEach((row, index) => {
+      const tr = el("tr");
+      columns.forEach((column) => {
+        let value = row[column.key];
+        if (column.key === "severity" || column.key === "rank" || column.key === "priority") {
+          const td = el("td");
+          const text = String(value === undefined || value === null ? "—" : value);
+          const badgeClass = /high/i.test(text) ? "badge danger" : /medium/i.test(text) ? "badge warn" : "badge";
+          td.appendChild(el("span", { class: badgeClass, text }));
+          tr.appendChild(td);
+          return;
+        }
+        tr.appendChild(el("td", { class: column.align === "right" ? "align-right" : "", text: value === undefined || value === null ? "—" : String(value) }));
+      });
+      if (index % 2 === 1) tr.style.background = "color-mix(in srgb, var(--surface-2) 45%, transparent)";
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    card.appendChild(wrap);
+    return card;
+  }
+
+  function buildCallout(block) {
+    const tone = ["info", "success", "warning", "danger"].includes(block.tone) ? block.tone : "info";
+    return el("div", { class: `callout ${tone}`, role: tone === "danger" || tone === "warning" ? "note" : undefined },
+      el("div", {},
+        block.title ? el("strong", { text: block.title }) : null,
+        el("span", { text: block.text || "" })
+      )
+    );
+  }
+
+  function buildChips(block) {
+    const wrap = el("div", { class: "stack-sm", style: { gap: "7px" } });
+    if (block.title) wrap.appendChild(el("div", { class: "small muted", style: { fontWeight: "600" }, text: block.title }));
+    const row = el("div", { class: "chips" });
+    (block.actions || []).forEach((action) => {
+      const button = el("button", { type: "button", class: "chip" });
+      if (action.prompt) {
+        button.dataset.prompt = action.prompt;
+      } else if (action.action === "navigate" && action.view) {
+        button.dataset.action = "navigate";
+        button.dataset.view = action.view;
+      } else if (action.action === "undo" && action.actionId) {
+        button.dataset.action = "undo-action";
+        button.dataset.id = action.actionId;
+      } else {
+        return;
+      }
+      button.appendChild(el("span", { text: action.label }));
+      button.appendChild(iconEl("arrowRight"));
+      row.appendChild(button);
+    });
+    if (row.childNodes.length) wrap.appendChild(row);
+    return wrap;
+  }
+
+  /* ------------------------- confirmation card ------------------------ */
+
+  function actionDisplay(action) {
+    const before = action.before || {};
+    const after = action.after || {};
+    switch (action.type) {
+      case "budget.update": {
+        return {
+          beforeValue: before.exists ? money(before.limit) : "No budget",
+          beforeNote: before.exists ? "current monthly limit" : "nothing set yet",
+          afterValue: money(after.limit),
+          afterNote: "proposed monthly limit",
+          rows: [
+            { label: "Category", value: after.category },
+            { label: "Change", value: before.exists ? `${money(before.limit)} → ${money(after.limit)}` : `New limit ${money(after.limit)}` }
+          ]
+        };
+      }
+      case "transaction.recategorize": {
+        return {
+          beforeValue: before.category,
+          beforeNote: "current category",
+          afterValue: after.category,
+          afterNote: "new category",
+          rows: [
+            { label: "Transaction", value: `${before.merchant} · ${money(Math.abs(before.amount))}` },
+            { label: "Date", value: shortDate(before.date) }
+          ]
+        };
+      }
+      case "goal.create": {
+        return {
+          beforeValue: "No goal",
+          beforeNote: "nothing exists yet",
+          afterValue: after.name,
+          afterNote: `${money(after.target)} by ${shortDate(after.targetDate)}`,
+          rows: [
+            { label: "Monthly plan", value: `${money(after.monthlyContribution)} / month` },
+            { label: "Assumed return", value: "6.5% per year" },
+            { label: "Starting saved", value: money(0) }
+          ]
+        };
+      }
+      case "reminder.update": {
+        return {
+          beforeValue: `${before.reminderDays} day${before.reminderDays === 1 ? "" : "s"} before`,
+          beforeNote: "current reminder",
+          afterValue: `${after.reminderDays} day${after.reminderDays === 1 ? "" : "s"} before`,
+          afterNote: "proposed reminder",
+          rows: [{ label: "Bill", value: before.merchant }]
+        };
+      }
+      case "rule.toggle": {
+        return {
+          beforeValue: before.enabled ? "On" : "Off",
+          beforeNote: "current state",
+          afterValue: after.enabled ? "On" : "Off",
+          afterNote: "proposed state",
+          rows: [{ label: "Rule", value: before.name }]
+        };
+      }
+      default:
+        return { beforeValue: "—", beforeNote: "", afterValue: "—", afterNote: "", rows: [] };
+    }
+  }
+
+  function buildConfirmation(actionId) {
+    const action = (state.data.pendingActions || []).find((item) => item.id === actionId);
+    if (!action) {
+      return buildCallout({ tone: "info", title: "Confirmation no longer available", text: "That request is no longer pending. Ask again if you still want to make the change." });
+    }
+    const display = actionDisplay(action);
+    const isPending = action.status === "pending";
+    const card = el("div", { class: `confirm-card${isPending ? "" : " is-resolved"}`, dataset: { actionId: action.id } });
+    const head = el("div", { class: "confirm-head" });
+    head.appendChild(iconEl("shield"));
+    head.appendChild(el("div", {}, el("strong", { text: action.title }), el("span", { text: action.summary })));
+    card.appendChild(head);
+
+    if (isPending) {
+      const body = el("div", { class: "confirm-body" });
+      body.appendChild(el("div", { class: "diff-grid" },
+        el("div", { class: "diff-side" },
+          el("span", { text: "Before" }),
+          el("strong", { text: display.beforeValue }),
+          el("small", { text: display.beforeNote })
+        ),
+        el("div", { class: "diff-arrow" }, iconEl("arrowRight")),
+        el("div", { class: "diff-side after" },
+          el("span", { text: "After" }),
+          el("strong", { text: display.afterValue }),
+          el("small", { text: display.afterNote })
+        )
+      ));
+      if (display.rows.length) {
+        const list = el("div", { class: "diff-list" });
+        display.rows.forEach((row) => {
+          list.appendChild(el("div", { class: "diff-line" }, el("span", { text: row.label }), el("strong", { text: row.value })));
+        });
+        body.appendChild(list);
+      }
+      card.appendChild(body);
+      const actions = el("div", { class: "confirm-actions" });
+      const confirmBtn = el("button", { type: "button", class: "primary-btn", dataset: { action: "confirm-action", id: action.id } });
+      confirmBtn.appendChild(iconEl("check"));
+      confirmBtn.appendChild(el("span", { text: "Confirm" }));
+      actions.appendChild(confirmBtn);
+      const editBtn = el("button", { type: "button", class: "ghost-btn", dataset: { action: "edit-action", id: action.id } });
+      editBtn.appendChild(iconEl("edit"));
+      editBtn.appendChild(el("span", { text: "Edit" }));
+      actions.appendChild(editBtn);
+      actions.appendChild(el("button", { type: "button", class: "ghost-btn", text: "Cancel", dataset: { action: "cancel-action", id: action.id } }));
+      card.appendChild(actions);
+      card.appendChild(el("div", { class: "confirm-created", text: "Nothing has changed yet. Only Confirm applies this." }));
+    } else if (action.status === "confirmed") {
+      const status = el("div", { class: "confirm-status confirmed" });
+      status.appendChild(iconEl("check"));
+      status.appendChild(el("span", { text: `Confirmed${action.resolvedAt ? ` · ${clockTime(action.resolvedAt)}` : ""}` }));
+      card.appendChild(status);
+      const actions = el("div", { class: "confirm-actions" });
+      const undoBtn = el("button", { type: "button", class: "ghost-btn", dataset: { action: "undo-action", id: action.id } });
+      undoBtn.appendChild(iconEl("undo"));
+      undoBtn.appendChild(el("span", { text: "Undo" }));
+      actions.appendChild(undoBtn);
+      card.appendChild(actions);
+    } else if (action.status === "undone") {
+      card.appendChild(el("div", { class: "confirm-status undone", text: "Undone — your data is back to how it was." }));
+    } else {
+      card.appendChild(el("div", { class: "confirm-status cancelled", text: "Cancelled — nothing was changed." }));
+    }
+    return card;
+  }
+
+  /* ------------------------------- home ------------------------------- */
+
+  function statCard(label, value, hint, tone) {
+    return el("div", { class: `stat-card${tone ? ` tone-${tone}` : ""}` },
+      el("div", { class: "stat-label", text: label }),
+      el("div", { class: "stat-value", text: value }),
+      hint ? el("div", { class: "stat-hint", text: hint }) : null
+    );
+  }
+
+  function emptyState(title, message, iconName) {
+    return el("div", { class: "empty-state" },
+      iconEl(iconName || "info"),
+      el("strong", { text: title }),
+      el("p", { text: message })
+    );
+  }
+
+  function renderHome() {
+    const root = $("#homeContent");
+    root.textContent = "";
+    if (!root) return;
+    const c = ctx();
+    const data = state.data;
+    const summary = tools.getSpendingSummary(data, {}, c);
+    const safe = tools.getSafeToSpend(data, {}, c);
+    const safeSave = tools.getSafeToSave(data, {}, c);
+    const bills = tools.getUpcomingBills(data, { days: 30 }, c);
+    const anomalies = tools.detectAnomalies(data, {}, c);
+    const goals = tools.getGoalProgress(data, {}, c);
+
+    const assets = data.accounts.filter((account) => account.balance > 0).reduce((sum, account) => sum + account.balance, 0);
+    const liabilities = data.accounts.filter((account) => account.balance < 0).reduce((sum, account) => sum + Math.abs(account.balance), 0);
+    const net = assets - liabilities;
+
+    root.appendChild(el("div", { class: "page-intro" },
+      el("div", {},
+        el("h2", { text: `${greeting()}, ${data.profile.name}` }),
+        el("p", { text: `${longDate(c.today)} · Everything below is calculated on this device from your synced accounts.` })
+      )
+    ));
+
+    /* Hero row */
+    const heroBalance = el("section", { class: "hero-balance", "aria-label": "Net available balance" },
+      el("p", { class: "eyebrow", text: "Net available balance" }),
+      el("div", { class: "hero-amount", text: money(net) }),
+      el("p", { class: "hero-label", text: `Across ${data.accounts.length} accounts · updated ${timeAgo(data.meta.lastUpdatedAt)}` }),
+      el("div", { class: "hero-split" },
+        el("div", {}, el("span", { text: "Cash & savings" }), el("strong", { text: money(assets) })),
+        el("div", {}, el("span", { text: "Owed on cards & loans" }), el("strong", { text: money(liabilities) }))
+      )
+    );
+
+    const safeCard = el("section", { class: "card card-lg safe-card", "aria-label": "Safe to spend" },
+      el("div", { class: "row-between" },
+        el("p", { class: "eyebrow", text: `Safe to spend · next ${safe.horizonDays} days` }),
+        el("span", { class: `badge ${safe.safeToSpend < 0 ? "danger" : "success"}`, text: safe.safeToSpend < 0 ? "Shortfall" : "On track" })
+      ),
+      el("div", { class: `safe-amount ${safe.safeToSpend < 0 ? "negative" : ""}`, text: money(safe.safeToSpend) }),
+      el("p", { class: "small muted", text: safe.safeToSpend < 0 ? `${money(safe.shortfall)} short of covering bills and your buffer.` : `Left after upcoming bills and a ${money(safe.buffer)} buffer.` }),
+      el("div", { class: "formula" },
+        el("div", { text: `Checking ${money(safe.spendableBalance)}` }),
+        el("div", { text: `− Bills due ${money(safe.billsTotal)} (${safe.billCount})` }),
+        el("div", { text: `− Cash buffer ${money(safe.buffer)}` }),
+        el("div", {}, "= ", el("strong", { text: money(safe.safeToSpend) }))
+      ),
+      el("div", { class: "small muted", style: { marginTop: "10px" } },
+        "Safe to save this month: ", el("strong", { style: { color: "var(--ink)" }, text: money(safeSave.safeToSave) }),
+        safeSave.limitedByNearTermBills ? " (limited by near-term bills)" : " (full surplus)"
+      )
+    );
+
+    root.appendChild(el("div", { class: "grid home-grid" }, heroBalance, safeCard));
+
+    /* Metrics */
+    const metrics = el("div", { class: "metrics-4 section" });
+    if (!summary.hasData) {
+      metrics.appendChild(el("div", { class: "stat-card", style: { gridColumn: "1 / -1" } }, emptyState("No spending data this month", "Sync your accounts in Accounts & Security, or ask the assistant to look up a category.", "alert")));
+    } else {
+      metrics.appendChild(statCard("Income this month", money(summary.income), `${summary.transactionCount} posted transactions`));
+      metrics.appendChild(statCard("Spent this month", money(summary.expenses), summary.expenseChangePct !== null ? `${pct(summary.expenseChangePct, true)} vs last month` : "no prior-month baseline"));
+      metrics.appendChild(statCard("Net saved", money(summary.net), summary.savingsRate !== null ? `${pct(summary.savingsRate)} savings rate` : "no income yet", summary.net >= 0 ? "positive" : "negative"));
+      metrics.appendChild(statCard("Budget left", money(summary.budgetRemaining), summary.overBudgetCount ? `${summary.overBudgetCount} categor${summary.overBudgetCount === 1 ? "y" : "ies"} over limit` : `of ${money(summary.budgetTotal)} budgeted`, summary.overBudgetCount ? "warning" : "positive"));
+    }
+    root.appendChild(metrics);
+
+    /* Main grid */
+    const left = el("div", { class: "stack" });
+    const right = el("div", { class: "stack" });
+
+    /* Spending vs budgets */
+    const budgetCard = el("section", { class: "card" });
+    const budgetHead = el("div", { class: "card-head" },
+      el("div", {}, el("h2", { text: "Spending vs. budgets" }), el("p", { class: "card-sub", text: `${shortDate(summary.from)} – ${shortDate(summary.to)}` })),
+      el("button", { type: "button", class: "link-btn", dataset: { action: "open-budgets" } }, "All budgets", iconEl("chevronRight"))
+    );
+    budgetCard.appendChild(budgetHead);
+    if (!summary.hasData || !summary.categories.length) {
+      budgetCard.appendChild(emptyState("No budgets to compare yet", "Ask the assistant to create a budget, for example “Set my dining budget to 8000.”", "target"));
+    } else {
+      const list = el("div", { class: "bar-list" });
+      summary.categories.slice(0, 6).forEach((category) => list.appendChild(progressItem({
+        label: category.category, value: category.actual, max: category.limit, color: category.color,
+        valueLabel: `${money(category.actual)} of ${money(category.limit)}`,
+        note: category.remaining < 0 ? `${money(Math.abs(category.remaining))} over · ${pct(category.pct)} used` : `${money(category.remaining)} left · ${pct(category.pct)} used`,
+        tone: category.status === "over" ? "negative" : category.status === "watch" ? "warning" : "positive"
+      }, true)));
+      budgetCard.appendChild(list);
+    }
+    left.appendChild(budgetCard);
+
+    /* Donut */
+    const donutCard = el("section", { class: "card" });
+    donutCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Where your money went" }), el("p", { class: "card-sub", text: "Expenses this month by category" }))));
+    if (summary.hasData) {
+      donutCard.appendChild(buildDonutBlock({
+        title: "", centerLabel: "Spent", centerValue: money(summary.expenses),
+        segments: summary.categories.filter((item) => item.actual > 0).map((item) => ({ label: item.category, value: item.actual, color: item.color }))
+      }));
+      donutCard.lastChild.style.border = "0";
+      donutCard.lastChild.style.padding = "0";
+      donutCard.lastChild.style.background = "transparent";
+    } else {
+      donutCard.appendChild(emptyState("Nothing spent yet", "Your category breakdown will appear once transactions are posted.", "trend"));
+    }
+    left.appendChild(donutCard);
+
+    /* Goals snapshot */
+    const goalsCard = el("section", { class: "card" });
+    goalsCard.appendChild(el("div", { class: "card-head" },
+      el("div", {}, el("h2", { text: "Goals" }), el("p", { class: "card-sub", text: goals.hasData ? `${money(goals.totalSaved)} saved of ${money(goals.totalTarget)}` : "No goals yet" })),
+      el("button", { type: "button", class: "link-btn", dataset: { action: "navigate", view: "tools" } }, "Plan a goal", iconEl("chevronRight"))
+    ));
+    if (goals.hasData) {
+      const list = el("div", { class: "progress-list" });
+      goals.items.forEach((goal) => list.appendChild(progressItem({
+        label: goal.name, value: goal.saved, max: goal.target, color: goal.color,
+        valueLabel: `${money(goal.saved)} of ${money(goal.target)}`,
+        note: `${pct(goal.progressPct)} saved · ${goal.onTrack ? "on track" : `projected ${money(goal.gap)} short`} by ${shortDate(goal.targetDate)}`,
+        tone: goal.onTrack ? "positive" : "warning"
+      }, true)));
+      goalsCard.appendChild(list);
+    } else {
+      goalsCard.appendChild(emptyState("No goals yet", "Try: “Create a goal for a bike, ₹1,20,000 by Dec 2027.”", "target"));
+    }
+    left.appendChild(goalsCard);
+
+    /* Upcoming bills */
+    const billsCard = el("section", { class: "card" });
+    billsCard.appendChild(el("div", { class: "card-head" },
+      el("div", {}, el("h2", { text: "Upcoming bills" }), el("p", { class: "card-sub", text: bills.hasData ? `${bills.count} bills · ${money(bills.total)} due in next 30 days` : "Next 30 days" })),
+      el("span", { class: "badge accent", text: `Next 14d: ${money(safe.billsTotal)}` })
+    ));
+    if (bills.hasData) {
+      const list = el("div", { class: "stack-sm" });
+      bills.items.slice(0, 7).forEach((bill) => {
+        list.appendChild(el("div", { class: "row-between", style: { padding: "7px 0", borderTop: "1px solid var(--line)" } },
+          el("div", { class: "row", style: { minWidth: 0 } },
+            el("span", { class: "legend-dot", style: { background: bill.color, width: "10px", height: "10px" } }),
+            el("div", { style: { minWidth: 0 } },
+              el("div", { style: { fontWeight: "600", fontSize: "13px" }, text: bill.merchant }),
+              el("div", { class: "small muted", text: `${shortDay(bill.nextDueDate)} · ${bill.dueInDays === 0 ? "due today" : `in ${bill.dueInDays} day${bill.dueInDays === 1 ? "" : "s"}`}${bill.autopay ? " · autopay" : " · manual"}` })
+            )
+          ),
+          el("strong", { class: "num", style: { fontSize: "13px", whiteSpace: "nowrap" }, text: money(bill.amount) })
+        ));
+      });
+      billsCard.appendChild(list);
+    } else {
+      billsCard.appendChild(emptyState("No bills due soon", "Nothing active falls in the next 30 days.", "check"));
+    }
+    billsCard.appendChild(el("div", { class: "row-between", style: { marginTop: "12px", paddingTop: "10px", borderTop: "1px solid var(--line)" } },
+      el("span", { class: "small muted", text: "Ask about a different window" }),
+      el("button", { type: "button", class: "link-btn", dataset: { prompt: "What bills are due in the next 14 days?" } }, "Bills in 14 days", iconEl("arrowRight"))
+    ));
+    right.appendChild(billsCard);
+
+    /* Anomalies */
+    const anomalyCard = el("section", { class: "card" });
+    anomalyCard.appendChild(el("div", { class: "card-head" },
+      el("div", {}, el("h2", { text: "Needs a look" }), el("p", { class: "card-sub", text: anomalies.items.length ? `${anomalies.items.length} alert${anomalies.items.length === 1 ? "" : "s"} from budgets, trends and bills` : "Budgets, month-over-month trends and bills" }))
+    ));
+    if (anomalies.items.length) {
+      const list = el("div", { class: "stack-sm" });
+      anomalies.items.slice(0, 4).forEach((item) => {
+        let prompt = null;
+        if (item.type === "over_budget" || item.type === "category_jump") prompt = `How much did I spend on ${item.category}?`;
+        if (item.type === "category_jump") prompt = `Where did my ${item.category} spend jump?`;
+        if (item.type === "price_increase") prompt = "Show my recurring bills and subscriptions";
+        list.appendChild(el("div", { style: { padding: "11px 12px", borderRadius: "12px", background: "var(--surface-2)", border: "1px solid var(--line)" } },
+          el("div", { class: "row-between", style: { gap: "8px" } },
+            el("strong", { style: { fontSize: "13px" }, text: item.title }),
+            el("span", { class: `badge ${item.severity === "high" ? "danger" : "warn"}`, text: item.severity === "high" ? "High" : "Medium" })
+          ),
+          el("p", { class: "small muted", style: { marginTop: "3px" }, text: item.detail }),
+          prompt ? el("button", { type: "button", class: "link-btn", style: { marginTop: "4px" }, dataset: { prompt } }, "Ask why", iconEl("arrowRight")) : null
+        ));
+      });
+      anomalyCard.appendChild(list);
+    } else {
+      anomalyCard.appendChild(emptyState("Everything looks steady", "No category is over budget, no category jumped 20%+, and no recurring bill rose 5%+.", "check"));
+    }
+    right.appendChild(anomalyCard);
+
+    /* Context-aware prompt chips */
+    const chipsCard = el("section", { class: "card" });
+    chipsCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Ask Pocketly" }), el("p", { class: "card-sub", text: "Answers use verified calculations from your data" }))));
+    const chipRow = el("div", { class: "chips" });
+    [
+      { label: "Why did dining jump?", prompt: "Where did my dining spend jump?" },
+      { label: "Safe to save?", prompt: "How much can I safely save this month?" },
+      { label: "Cut dining by 20%", prompt: "What if I cut dining by 20%?" },
+      { label: "Am I on track for goals?", prompt: "Am I on track for my goals?" }
+    ].forEach((item) => {
+      const chip = el("button", { type: "button", class: "chip", dataset: { prompt: item.prompt } });
+      chip.appendChild(el("span", { text: item.label }));
+      chip.appendChild(iconEl("arrowRight"));
+      chipRow.appendChild(chip);
+    });
+    chipsCard.appendChild(chipRow);
+    right.appendChild(chipsCard);
+
+    root.appendChild(el("div", { class: "grid home-grid section" }, left, right));
+  }
+
+  /* ----------------------------- activity ----------------------------- */
+
+  function accountName(id) {
+    const account = state.data.accounts.find((item) => item.id === id);
+    return account ? `${account.name} · ${account.mask}` : "Account";
+  }
+
+  function filteredTransactions() {
+    const query = state.txSearch.trim().toLowerCase();
+    return state.data.transactions
+      .filter((tx) => tx.status !== "pending")
+      .filter((tx) => {
+        if (query && ![tx.merchant, tx.description, tx.category].some((value) => String(value).toLowerCase().includes(query))) return false;
+        if (state.txCategory !== "all" && tx.category !== state.txCategory) return false;
+        if (state.txType === "expense" && tx.amount >= 0) return false;
+        if (state.txType === "income" && tx.amount <= 0) return false;
+        if (state.txType === "recurring" && !tx.recurring) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0));
+  }
+
+  function buildTxRow(tx) {
+    const isIncome = tx.amount > 0;
+    const category = tx.category;
+    const row = el("div", { class: "tx-row", dataset: { txId: tx.id } });
+    const iconWrap = el("span", { class: "tx-icon" });
+    iconWrap.appendChild(el("span", { class: "tx-dot", style: { background: finance.categoryColor(category) } }));
+    row.appendChild(iconWrap);
+
+    const main = el("div", { class: "tx-main" });
+    const titleRow = el("div", { class: "tx-merchant" }, el("span", { text: tx.merchant }));
+    if (tx.recurring) titleRow.appendChild(el("span", { class: "badge accent", text: "Recurring" }));
+    if (tx.categoryOverridden) titleRow.appendChild(el("span", { class: "badge", title: "You changed this category", text: "Edited" }));
+    main.appendChild(titleRow);
+    main.appendChild(el("div", { class: "tx-meta", text: `${tx.description} · ${accountName(tx.accountId)} · ${shortDay(tx.date)}` }));
+    row.appendChild(main);
+
+    row.appendChild(el("div", { class: `tx-amount${isIncome ? " is-income" : ""}`, text: money(tx.amount, { sign: isIncome }) }));
+
+    const select = el("select", { class: "select tx-cat-select", "aria-label": `Category for ${tx.merchant}`, dataset: { txCategory: tx.id } });
+    const options = isIncome ? ["Income"] : finance.ALL_CATEGORIES.filter((name) => name !== "Income");
+    options.forEach((name) => {
+      const option = el("option", { value: name, text: name });
+      if (name === category) option.selected = true;
+      select.appendChild(option);
+    });
+    if (isIncome) select.disabled = true;
+    row.appendChild(select);
+    return row;
+  }
+
+  function renderTxList() {
+    const container = $("#txListContainer");
+    if (!container) return;
+    container.textContent = "";
+    const rows = filteredTransactions();
+    const countLabel = $("#txCountLabel");
+    if (countLabel) countLabel.textContent = `${rows.length} transaction${rows.length === 1 ? "" : "s"}`;
+    if (!rows.length) {
+      const clear = el("button", { type: "button", class: "ghost-btn", style: { marginTop: "6px" }, dataset: { action: "clear-tx-filters" }, text: "Clear filters" });
+      container.appendChild(emptyState("No matching transactions", "Try a different search, category or type.", "search"));
+      container.querySelector(".empty-state").appendChild(clear);
+      return;
+    }
+    const groups = new Map();
+    rows.forEach((tx) => {
+      if (!groups.has(tx.date)) groups.set(tx.date, []);
+      groups.get(tx.date).push(tx);
+    });
+    const card = el("div", { class: "card", style: { padding: "0", overflow: "hidden" } });
+    Array.from(groups.entries()).forEach(([date, items]) => {
+      card.appendChild(el("div", { class: "tx-day", text: `${shortDate(date)}${date === todayOf() ? " · Today" : ""}` }));
+      items.forEach((tx) => card.appendChild(buildTxRow(tx)));
+    });
+    container.appendChild(card);
+  }
+
+  function renderActivity() {
+    const root = $("#activityContent");
+    if (!root) return;
+    root.textContent = "";
+    const c = ctx();
+
+    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "Activity and budgets" });
+    [{ key: "transactions", label: "Transactions" }, { key: "budgets", label: "Budgets" }].forEach((tab) => {
+      tabs.appendChild(el("button", {
+        type: "button", class: "tab", role: "tab", "aria-selected": state.activityTab === tab.key ? "true" : "false",
+        dataset: { action: "activity-tab", tab: tab.key }, text: tab.label
+      }));
+    });
+    root.appendChild(tabs);
+
+    if (state.activityTab === "transactions") {
+      const filters = el("div", { class: "filters" });
+      const search = el("div", { class: "search-field" });
+      search.appendChild(iconEl("search"));
+      const input = el("input", { class: "input", id: "txSearchInput", type: "search", placeholder: "Search merchant or description…", value: state.txSearch, "aria-label": "Search transactions" });
+      input.addEventListener("input", () => {
+        state.txSearch = input.value;
+        renderTxList();
+      });
+      search.appendChild(input);
+      filters.appendChild(search);
+
+      const catSelect = el("select", { class: "select filter-select", id: "txCategoryFilter", "aria-label": "Filter by category" });
+      const allOpt = el("option", { value: "all", text: "All categories" });
+      if (state.txCategory === "all") allOpt.selected = true;
+      catSelect.appendChild(allOpt);
+      finance.ALL_CATEGORIES.forEach((name) => {
+        const option = el("option", { value: name, text: name });
+        if (state.txCategory === name) option.selected = true;
+        catSelect.appendChild(option);
+      });
+      catSelect.addEventListener("change", () => { state.txCategory = catSelect.value; renderTxList(); });
+      filters.appendChild(catSelect);
+
+      const typeSelect = el("select", { class: "select filter-select", id: "txTypeFilter", "aria-label": "Filter by type" });
+      [["all", "All types"], ["expense", "Expenses"], ["income", "Income"], ["recurring", "Recurring"]].forEach(([value, label]) => {
+        const option = el("option", { value, text: label });
+        if (state.txType === value) option.selected = true;
+        typeSelect.appendChild(option);
+      });
+      typeSelect.addEventListener("change", () => { state.txType = typeSelect.value; renderTxList(); });
+      filters.appendChild(typeSelect);
+      root.appendChild(filters);
+
+      const listWrap = el("div", { id: "txListContainer" });
+      root.appendChild(el("div", { class: "row-between", style: { marginBottom: "8px" } },
+        el("span", { class: "small muted", id: "txCountLabel" }),
+        el("span", { class: "small muted", text: "Change a category inline — you can undo it right away." })
+      ));
+      root.appendChild(listWrap);
+      renderTxList();
+      return;
+    }
+
+    /* Budgets tab */
+    const summary = tools.getSpendingSummary(state.data, {}, c);
+    const intro = el("div", { class: "card", style: { marginBottom: "16px" } });
+    intro.appendChild(el("div", { class: "row-between wrap" },
+      el("div", {}, el("h2", { text: `Monthly budgets · ${summary.month}` }), el("p", { class: "card-sub", text: `${money(summary.budgetSpent)} spent of ${money(summary.budgetTotal)} budgeted` })),
+      el("div", { class: "row" },
+        el("span", { class: `badge ${summary.overBudgetCount ? "danger" : "success"}`, text: summary.overBudgetCount ? `${summary.overBudgetCount} over budget` : "All within limit" }),
+        el("span", { class: "badge", text: `${money(summary.budgetRemaining)} left` })
+      )
+    ));
+    intro.appendChild(el("div", { class: "bar-track", style: { marginTop: "12px", height: "10px" } },
+      el("div", { class: `bar-fill${summary.budgetRemaining < 0 ? " tone-negative" : ""}`, style: { width: `${Math.min(100, summary.budgetTotal > 0 ? (summary.budgetSpent / summary.budgetTotal) * 100 : 0)}%` } })
+    ));
+    root.appendChild(intro);
+
+    if (!summary.categories.length) {
+      root.appendChild(el("div", { class: "card" }, emptyState("No budgets yet", "Ask the assistant: “Set my dining budget to 8000.”", "target")));
+      return;
+    }
+    const grid = el("div", { class: "budget-grid" });
+    summary.categories.slice().sort((a, b) => b.actual - a.actual).forEach((category) => {
+      const over = category.status === "over";
+      const card = el("div", { class: `budget-card${over ? " is-over" : ""}` });
+      card.appendChild(el("div", { class: "budget-top" },
+        el("span", { class: "budget-name" }, el("span", { class: "legend-dot", style: { background: category.color } }), el("span", { text: category.category })),
+        el("span", { class: `badge ${over ? "danger" : category.status === "watch" ? "warn" : "success"}`, text: over ? "Over budget" : category.status === "watch" ? "Close to limit" : "On track" })
+      ));
+      card.appendChild(el("div", { class: "bar-track" }, el("div", { class: `bar-fill${over ? " tone-negative" : category.status === "watch" ? " tone-warning" : ""}`, style: { width: `${Math.min(100, category.pct)}%` } })));
+      card.appendChild(el("div", { class: "budget-figures" },
+        el("span", {}, el("strong", { text: money(category.actual) }), ` of ${money(category.limit)}`),
+        el("span", { text: over ? `${money(Math.abs(category.remaining))} over · ${pct(category.pct)}` : `${money(category.remaining)} left · ${pct(category.pct)}` })
+      ));
+      const foot = el("div", { class: "row-between" },
+        el("span", { class: "small muted", text: category.previousAmount > 0 && category.changePct !== null ? `${pct(category.changePct, true)} vs last month` : "No prior-month comparison" }),
+        el("button", { type: "button", class: "link-btn", dataset: { action: "open-budget-modal", category: category.category } }, "Adjust", iconEl("edit"))
+      );
+      card.appendChild(foot);
+      grid.appendChild(card);
+    });
+    root.appendChild(grid);
+  }
+
+  /* ------------------------------- tools ------------------------------ */
+
+  function field(label, control, hint) {
+    const wrap = el("div", { class: "field" });
+    wrap.appendChild(el("label", { for: control.id, text: label }));
+    wrap.appendChild(control);
+    if (hint) wrap.appendChild(el("span", { class: "hint", text: hint }));
+    return wrap;
+  }
+
+  function numInput(id, value, attrs) {
+    return el("input", Object.assign({ class: "input", id, type: "number", inputmode: "decimal", value: value === undefined || value === null ? "" : value }, attrs || {}));
+  }
+
+  function resultCard(content) {
+    const card = el("section", { class: "card card-lg result-panel", "aria-live": "polite" });
+    card.appendChild(content);
+    return card;
+  }
+
+  function debtsFromAccounts() {
+    return state.data.accounts
+      .filter((account) => (account.type === "credit" || account.type === "loan") && account.balance < 0)
+      .map((account) => ({ id: account.id, name: account.name, balance: Math.abs(account.balance), apr: account.apr || 0, minPayment: account.minPayment || Math.max(50, Math.round(Math.abs(account.balance) * 0.02)) }));
+  }
+
+  function samplePoints(series, maxPoints) {
+    if (!Array.isArray(series) || series.length <= maxPoints) return series || [];
+    const step = (series.length - 1) / (maxPoints - 1);
+    const out = [];
+    for (let i = 0; i < maxPoints; i += 1) out.push(series[Math.round(i * step)]);
+    return out;
+  }
+
+  function renderTools() {
+    const root = $("#toolsContent");
+    if (!root) return;
+    root.textContent = "";
+    const c = ctx();
+
+    root.appendChild(el("div", { class: "page-intro" },
+      el("div", {},
+        el("h2", { text: "Plan with numbers you can check" }),
+        el("p", { text: "Every result comes from a deterministic calculator over your current data. Inputs are prefilled from your accounts and activity; change them freely." })
+      )
+    ));
+
+    const tabs = el("div", { class: "tool-tabs", role: "group", "aria-label": "Planning tools" });
+    [["savings", "Savings goal planner"], ["debt", "Debt payoff simulator"], ["recurring", "Recurring bill tracker"], ["whatif", "What-if scenario modeler"]].forEach(([key, label]) => {
+      tabs.appendChild(el("button", { type: "button", class: "tool-tab", "aria-pressed": state.tool === key ? "true" : "false", dataset: { action: "tool-tab", tool: key }, text: label }));
+    });
+    root.appendChild(tabs);
+
+    const layout = el("div", { class: "tool-layout" });
+    root.appendChild(layout);
+
+    if (state.tool === "savings") {
+      const savedInputs = state.toolInputs.savings;
+      if (!savedInputs.targetDate) savedInputs.targetDate = finance.addMonths(c.today, 24);
+      const form = el("form", { class: "card tool-form", id: "toolSavingsForm", novalidate: true });
+      form.appendChild(el("h2", { text: "Savings goal planner" }));
+      form.appendChild(el("p", { class: "card-sub", text: "Project a goal with monthly contributions and an optional assumed return." }));
+      form.appendChild(field("Goal amount (₹)", numInput("toolSavingsTarget", savedInputs.target, { min: "1", step: "1000", required: true })));
+      form.appendChild(field("Already saved (₹)", numInput("toolSavingsCurrent", savedInputs.current, { min: "0", step: "1000" })));
+      form.appendChild(field("Monthly contribution (₹)", numInput("toolSavingsMonthly", savedInputs.monthly, { min: "0", step: "500" })));
+      const grid = el("div", { class: "form-grid-2" });
+      grid.appendChild(field("Target date", el("input", { class: "input", id: "toolSavingsDate", type: "date", value: savedInputs.targetDate, required: true })));
+      grid.appendChild(field("Annual return (%)", numInput("toolSavingsReturn", savedInputs.annualReturnPct, { min: "0", max: "30", step: "0.1" })));
+      form.appendChild(grid);
+      const formActions = el("div", { class: "form-actions" });
+      formActions.appendChild(el("button", { type: "submit", class: "primary-btn", text: "Calculate plan" }));
+      formActions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "tool-reset", tool: "savings" }, text: "Reset" }));
+      form.appendChild(formActions);
+      form.appendChild(el("p", { class: "how-note" }, el("strong", { text: "How this is calculated: " }), "monthly compounding on the annual return, contributions added at month end, with months counted to your target date. Required monthly is rounded up to the nearest rupee."));
+      layout.appendChild(form);
+
+      const calc = tools.calculateSavingsGoal({
+        target: Number(savedInputs.target), current: Number(savedInputs.current || 0), monthlyContribution: Number(savedInputs.monthly || 0),
+        annualReturnPct: Number(savedInputs.annualReturnPct), targetDate: savedInputs.targetDate, from: c.today
+      });
+      if (!calc.ok) {
+        layout.appendChild(resultCard(emptyState("We need a valid plan", calc.error, "target")));
+        return;
+      }
+      const projectedWithPlan = calc.series.map((point) => Math.round(calc.current + calc.monthlyContribution * point.month + calc.interestEarnedAtTarget * (point.month / Math.max(1, calc.months))));
+      const growthSeries = calc.series.map((point) => {
+        // Recompute the curve with the user's current monthly contribution via the pure tool's returned series baseline.
+        return point.balance;
+      });
+      const content = frag();
+      content.appendChild(el("p", { class: "eyebrow", text: `Needed each month to hit ${shortDate(calc.targetDate)}` }));
+      content.appendChild(el("div", { class: "result-hero", text: `${money(calc.requiredMonthly)} / month` }));
+      content.appendChild(el("p", { class: "card-sub", text: `Assumes a ${calc.annualReturnPct}% annual return over ${calc.months} month${calc.months === 1 ? "" : "s"}.` }));
+      const metrics = el("div", { class: "metrics-4", style: { marginTop: "16px" } });
+      metrics.appendChild(statCard("Target", money(calc.target), `by ${shortDate(calc.targetDate)}`));
+      metrics.appendChild(statCard("Projected with your plan", money(calc.projectedAtTarget), `${money(calc.monthlyContribution)} / month`));
+      metrics.appendChild(statCard(calc.gap > 0 ? "Projected gap" : "On track", calc.gap > 0 ? money(calc.gap) : "Yes", calc.onTrack ? "plan reaches the target" : `save ${money(calc.requiredMonthly)} / month to close it`, calc.gap > 0 ? "warning" : "positive"));
+      metrics.appendChild(statCard("Months to goal at current plan", calc.monthsToGoal === null ? "Not reached" : `${calc.monthsToGoal} mo`, calc.monthsToGoal === null ? "contribution is zero" : "at this contribution"));
+      content.appendChild(metrics);
+      content.appendChild(el("div", { class: "section" }, buildLineBlock({
+        title: "Projected balance with your current monthly contribution",
+        labels: calc.series.map((point) => point.label),
+        series: [{ name: "Projected", color: "#1f5f4a", values: growthSeries }]
+      })));
+      if (!calc.onTrack && calc.gap > 0) {
+        content.appendChild(el("div", { class: "callout warning", style: { marginTop: "12px" } }, el("div", {}, el("strong", { text: "Your current plan falls short" }), el("span", { text: `At ${money(calc.monthlyContribution)} a month you are projected to reach ${money(calc.projectedAtTarget)} — ${money(calc.gap)} short. Raising it to ${money(calc.requiredMonthly)} a month closes the gap, with roughly ${money(calc.interestEarnedAtTarget)} of interest earned along the way.` }))));
+      }
+      layout.appendChild(resultCard(content));
+      return;
+    }
+
+    if (state.tool === "debt") {
+      const inputs = state.toolInputs.debt;
+      const debts = debtsFromAccounts();
+      const minimumTotal = debts.reduce((sum, debt) => sum + debt.minPayment, 0);
+      const form = el("form", { class: "card tool-form", id: "toolDebtForm", novalidate: true });
+      form.appendChild(el("h2", { text: "Debt payoff simulator" }));
+      form.appendChild(el("p", { class: "card-sub", text: "Compares your payment plan against paying only the minimums." }));
+      form.appendChild(el("div", { class: "stack-sm" }, el("span", { class: "small muted", style: { fontWeight: "600" }, text: "Debts from your accounts" }),
+        debts.map((debt) => el("div", { class: "row-between", style: { padding: "8px 10px", background: "var(--surface-2)", borderRadius: "9px", fontSize: "12.5px" } },
+          el("span", { text: `${debt.name} · ${debt.apr}% APR` }),
+          el("strong", { class: "num", text: `${money(debt.balance)} · min ${money(debt.minPayment)}` })
+        ))
+      ));
+      form.appendChild(field("Total monthly payment (₹)", numInput("toolDebtPayment", inputs.monthlyPayment, { min: minimumTotal, step: "100" }), `Minimums total ${money(minimumTotal)} a month.`));
+      const strat = el("select", { class: "select", id: "toolDebtStrategy" });
+      [["avalanche", "Avalanche — highest interest rate first"], ["snowball", "Snowball — smallest balance first"]].forEach(([value, label]) => {
+        const option = el("option", { value, text: label });
+        if (inputs.strategy === value) option.selected = true;
+        strat.appendChild(option);
+      });
+      form.appendChild(field("Strategy", strat));
+      const actions = el("div", { class: "form-actions" });
+      actions.appendChild(el("button", { type: "submit", class: "primary-btn", text: "Simulate payoff" }));
+      actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "tool-reset", tool: "debt" }, text: "Reset" }));
+      form.appendChild(actions);
+      form.appendChild(el("p", { class: "how-note" }, el("strong", { text: "How this is calculated: " }), "interest accrues monthly at APR ÷ 12 on each balance; minimums are paid first, then any extra goes to the priority debt. Freed minimums roll into the next debt."));
+      layout.appendChild(form);
+
+      const result = tools.simulateDebtPayoff(state.data, { debts, monthlyPayment: Number(inputs.monthlyPayment), strategy: inputs.strategy }, c);
+      if (!result.ok) {
+        layout.appendChild(resultCard(emptyState("That payment is too low", result.error, "alert")));
+        return;
+      }
+      const content = frag();
+      content.appendChild(el("p", { class: "eyebrow", text: `${result.strategy === "snowball" ? "Snowball" : "Avalanche"} method · ${money(result.monthlyPayment)} a month` }));
+      content.appendChild(el("div", { class: "result-hero", text: result.feasible ? `${result.months} months to debt-free` : "Debt does not clear" }));
+      content.appendChild(el("p", { class: "card-sub", text: result.feasible ? `Around ${shortDate(result.debtFreeDate)}. ${result.extraPayment > 0 ? `${money(result.extraPayment)} of your payment is extra over minimums.` : "This equals your minimum payments."}` : "Try a larger monthly payment; this one barely covers interest." }));
+      const metrics = el("div", { class: "metrics-4", style: { marginTop: "16px" } });
+      metrics.appendChild(statCard("Total interest", money(result.totalInterest), `on ${money(result.totalDebt)} of debt`, "warning"));
+      metrics.appendChild(statCard("Total paid", money(result.totalPaid), "principal plus interest"));
+      metrics.appendChild(statCard("Interest saved vs minimums", result.interestSaved === null ? "—" : money(result.interestSaved), result.baseline.feasible ? `minimums take ${result.baseline.months} months` : "minimums never clear it", result.interestSaved ? "positive" : undefined));
+      metrics.appendChild(statCard("Months saved", result.monthsSaved === null || result.monthsSaved === 0 ? "—" : `${result.monthsSaved} mo`, result.baseline.feasible ? `${money(result.baseline.totalInterest)} interest on minimums` : "no baseline payoff"));
+      content.appendChild(metrics);
+      const sampled = samplePoints(result.series, 24);
+      content.appendChild(el("div", { class: "section" }, buildLineBlock({ title: "Total debt balance over time", labels: sampled.map((point) => point.month === 0 ? "Now" : `M${point.month}`), series: [{ name: "Balance", color: "#d97757", values: sampled.map((point) => Math.round(point.balance)) }] })));
+      if (result.payoffOrder.length) {
+        content.appendChild(el("div", { class: "section" }, buildTableBlock({ title: "Payoff order", columns: [{ key: "rank", label: "#" }, { key: "debt", label: "Debt" }, { key: "month", label: "Cleared" }], rows: result.payoffOrder.map((item, index) => ({ rank: String(index + 1), debt: item.name, month: `Month ${item.month}` })) })));
+      }
+      layout.appendChild(resultCard(content));
+      return;
+    }
+
+    if (state.tool === "recurring") {
+      const result = tools.detectRecurringBills(state.data, {}, c);
+      const form = el("div", { class: "card tool-form" });
+      form.appendChild(el("h2", { text: "Recurring bill tracker" }));
+      form.appendChild(el("p", { class: "card-sub", text: "Active bills on file plus subscriptions detected from recurring transactions." }));
+      form.appendChild(el("div", { class: "how-note", style: { marginTop: "0" } }, el("strong", { text: "Detection rule: " }), "a bill counts if it is active in your bill list, or if at least two transactions are flagged as recurring to the same merchant. Price increases compare the latest charge with the previous one."));
+      const legend = el("div", { class: "stack-sm", style: { marginTop: "10px" } });
+      result.items.slice(0, 6).forEach((item) => legend.appendChild(el("div", { class: "row-between", style: { fontSize: "12.5px" } }, el("span", { text: item.merchant }), el("span", { class: "muted", text: `${item.cadence} · ${money(item.amount)}` }))));
+      form.appendChild(legend);
+      layout.appendChild(form);
+      if (!result.hasData) {
+        layout.appendChild(resultCard(emptyState("No recurring payments found", "Add a bill or sync transactions and check again.", "repeat")));
+        return;
+      }
+      const content = frag();
+      content.appendChild(el("p", { class: "eyebrow", text: "Recurring cost" }));
+      content.appendChild(el("div", { class: "result-hero", text: `${money(result.monthlyTotal)} / month` }));
+      content.appendChild(el("p", { class: "card-sub", text: `${money(result.annualTotal)} a year across ${result.activeCount} active items.` }));
+      const metrics = el("div", { class: "metrics-4", style: { marginTop: "16px" } });
+      metrics.appendChild(statCard("Active items", String(result.activeCount), `${result.billCount} bills on file`));
+      metrics.appendChild(statCard("Detected from activity", String(result.detectedCount), "not in your bill list", result.detectedCount ? "warning" : undefined));
+      metrics.appendChild(statCard("Annual equivalent", money(result.annualTotal), "if nothing changes"));
+      metrics.appendChild(statCard("Price increases", String(result.priceIncreases.length), result.priceIncreases.length ? result.priceIncreases.map((item) => item.merchant).join(", ") : "none found", result.priceIncreases.length ? "warning" : "positive"));
+      content.appendChild(metrics);
+      content.appendChild(el("div", { class: "section" }, buildTableBlock({
+        title: "All recurring payments",
+        columns: [{ key: "merchant", label: "Merchant" }, { key: "cadence", label: "Cadence" }, { key: "monthly", label: "Monthly eq.", align: "right" }, { key: "next", label: "Next due" }, { key: "change", label: "Change" }],
+        rows: result.items.map((item) => ({
+          merchant: item.merchant, cadence: item.cadence === "yearly" ? "Yearly" : item.cadence === "weekly" ? "Weekly" : "Monthly",
+          monthly: money(item.monthlyEquivalent, { digits: 2 }), next: item.nextDueDate ? shortDay(item.nextDueDate) : "From transactions",
+          change: item.priceIncrease > 0 ? `${money(item.priceIncrease, { sign: true })} (${pct(item.priceIncreasePct, true)})` : "—"
+        }))
+      })));
+      layout.appendChild(resultCard(content));
+      return;
+    }
+
+    /* What-if */
+    const inputs = state.toolInputs.whatif;
+    const form = el("form", { class: "card tool-form", id: "toolWhatIfForm", novalidate: true });
+    form.appendChild(el("h2", { text: "What-if scenario modeler" }));
+    form.appendChild(el("p", { class: "card-sub", text: "Projects your cash balance over several months against the current path, starting from your positive cash accounts." }));
+    const modeSelect = el("select", { class: "select", id: "toolWhatIfMode" });
+    [["category_cut", "Cut spending in one category"], ["expense_cut", "Cut total monthly spending"], ["income_raise", "Change monthly income"], ["one_off", "One-off large expense"]].forEach(([value, label]) => {
+      const option = el("option", { value, text: label });
+      if (inputs.mode === value) option.selected = true;
+      modeSelect.appendChild(option);
+    });
+    form.appendChild(field("Scenario", modeSelect));
+    const catSelect = el("select", { class: "select", id: "toolWhatIfCategory" });
+    finance.BUDGET_CATEGORIES.forEach((name) => {
+      const option = el("option", { value: name, text: name });
+      if (inputs.category === name) option.selected = true;
+      catSelect.appendChild(option);
+    });
+    form.appendChild(field("Category (for a category cut)", catSelect));
+    const grid = el("div", { class: "form-grid-2" });
+    grid.appendChild(field("Change (%)", numInput("toolWhatIfPercent", inputs.percent, { min: "0", max: "100", step: "1" })));
+    grid.appendChild(field("One-off amount (₹)", numInput("toolWhatIfAmount", inputs.amount, { min: "0", step: "1000" })));
+    form.appendChild(grid);
+    form.appendChild(field("Months to project", numInput("toolWhatIfMonths", inputs.months, { min: "1", max: "60", step: "1" })));
+    const actions = el("div", { class: "form-actions" });
+    actions.appendChild(el("button", { type: "submit", class: "primary-btn", text: "Model scenario" }));
+    actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "tool-reset", tool: "whatif" }, text: "Reset" }));
+    form.appendChild(actions);
+    form.appendChild(el("p", { class: "how-note" }, el("strong", { text: "How this is calculated: " }), "base monthly income and expenses are this month's posted totals. Each month adds the net surplus to your starting cash balance; the scenario applies only the change you describe. No investment return is assumed."));
+    layout.appendChild(form);
+
+    const pctValue = Math.max(0, Number(inputs.percent) || 0);
+    const months = Math.min(60, Math.max(1, Math.round(Number(inputs.months) || 12)));
+    const args = { months };
+    if (inputs.mode === "category_cut") args.categoryReduction = { category: inputs.category, pct: pctValue };
+    else if (inputs.mode === "expense_cut") args.expenseChangePct = -pctValue;
+    else if (inputs.mode === "income_raise") args.incomeChangePct = pctValue;
+    else if (inputs.mode === "one_off") { args.oneOffExpense = Math.max(0, Number(inputs.amount) || 0); args.oneOffMonth = 1; }
+    const result = tools.modelWhatIf(state.data, args, c);
+    if (!result.ok) {
+      layout.appendChild(resultCard(emptyState("Not enough data to model that", result.error, "trend")));
+      return;
+    }
+    const content = frag();
+    content.appendChild(el("p", { class: "eyebrow", text: "Projected balance after " + result.months + " months" }));
+    content.appendChild(el("div", { class: "result-hero", text: money(result.endingBalanceScenario) }));
+    content.appendChild(el("p", { class: "card-sub", text: `${result.difference >= 0 ? "Ahead of" : "Behind"} the current path by ${money(Math.abs(result.difference))}. Current path ends at ${money(result.endingBalanceBase)}.` }));
+    const metrics = el("div", { class: "metrics-4", style: { marginTop: "16px" } });
+    metrics.appendChild(statCard("Monthly surplus now", money(result.monthlySurplusScenario), `current path ${money(result.monthlySurplusBase)}`, result.monthlySurplusScenario >= 0 ? "positive" : "negative"));
+    metrics.appendChild(statCard("Lowest balance", money(result.lowestBalance), result.shortfallMonth ? `below zero in month ${result.shortfallMonth}` : `in month ${result.lowestMonth}`, result.lowestBalance < 0 ? "negative" : undefined));
+    metrics.appendChild(statCard("Monthly expenses", money(result.scenarioMonthlyExpenses), `now ${money(result.baseMonthlyExpenses)}`));
+    metrics.appendChild(statCard("Starting cash", money(result.startingBalance), "positive cash accounts"));
+    content.appendChild(metrics);
+    content.appendChild(el("div", { class: "section" }, buildLineBlock({
+      title: "Projected cash balance",
+      labels: result.series.map((point) => point.label),
+      series: [
+        { name: "Current path", color: "#94a3b8", values: result.series.map((point) => Math.round(point.base)) },
+        { name: "Scenario", color: "#1f5f4a", values: result.series.map((point) => Math.round(point.scenario)) }
+      ]
+    })));
+    content.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } }, el("div", {}, el("strong", { text: result.shortfallMonth ? `Cash dips below zero in month ${result.shortfallMonth}` : "Scenario is based on this month's pace" }), el("span", { text: `Income ${money(result.baseMonthlyIncome)} → ${money(result.scenarioMonthlyIncome)}; spending ${money(result.baseMonthlyExpenses)} → ${money(result.scenarioMonthlyExpenses)}. ${result.reductionCategory ? `Category cut: ${money(result.reductionAmount)} less ${result.reductionCategory} spending.` : result.oneOffExpense ? `One-off expense of ${money(result.oneOffExpense)} in month ${result.oneOffMonth}.` : ""}` }))));
+    layout.appendChild(resultCard(content));
+  }
+
+  /* ----------------------------- assistant ---------------------------- */
+
+  function renderAssistant() {
+    renderMessages();
+    renderRail();
+  }
+
+  function renderRail() {
+    const rail = $("#assistantRail");
+    if (!rail) return;
+    rail.textContent = "";
+    const c = ctx();
+
+    const how = el("div", { class: "rail-card" });
+    how.appendChild(el("h3", { text: "How this assistant works" }));
+    const list = el("ul");
+    ["It reads your stored accounts, transactions, budgets, bills and goals on this device.", "Every number comes from a tested tool — it never does mental arithmetic or invents a figure.", "If a detail is missing it asks a short follow-up and remembers the task across reloads.", "Any change is shown as a Before → After card. Nothing changes until you press Confirm, and you can Undo afterwards."].forEach((text) => list.appendChild(el("li", { text })));
+    how.appendChild(list);
+    rail.appendChild(how);
+
+    const tasks = el("div", { class: "rail-card" });
+    tasks.appendChild(el("h3", { text: "Open tasks" }));
+    const open = (state.data.tasks || []).filter((task) => task.status === "collecting" || task.status === "awaiting_confirmation");
+    if (!open.length) {
+      tasks.appendChild(el("p", { text: "No tasks waiting. Multi-step requests appear here while the assistant collects details or waits for your confirmation." }));
+    } else {
+      open.slice().reverse().forEach((task) => {
+        const labels = {
+          budget_update: "Update a budget", recategorize: "Recategorise a transaction", goal_create: "Create a savings goal",
+          reminder_update: "Change a bill reminder", rule_toggle: "Toggle an automation rule", savings_calc: "Savings goal calculation", affordability: "Affordability check"
+        };
+        const item = el("div", { class: "task-item" });
+        item.appendChild(el("strong", { text: labels[task.intent] || task.intent }));
+        item.appendChild(el("span", { text: task.status === "awaiting_confirmation" ? "Waiting for your confirmation on the card in the chat." : `Still needs: ${(task.missing || []).join(", ") || "details"}. Reply in the chat to continue.` }));
+        item.appendChild(el("span", { class: `badge task-status ${task.status === "awaiting_confirmation" ? "warn" : "accent"}`, text: task.status === "awaiting_confirmation" ? "Awaiting confirmation" : "Collecting details" }));
+        tasks.appendChild(item);
+      });
+    }
+    rail.appendChild(tasks);
+
+    const fresh = finance.dataFreshness(state.data, c.now);
+    const dataCard = el("div", { class: "rail-card" });
+    dataCard.appendChild(el("h3", { text: "Data & privacy" }));
+    dataCard.appendChild(el("p", { text: fresh.lastSyncedAt ? `Last synced ${timeAgo(fresh.lastSyncedAt)}. ${fresh.stale ? "Data is stale — figures may not reflect recent activity." : "Data is fresh."}` : "Data has never been synced." }));
+    dataCard.appendChild(el("p", { style: { marginTop: "6px" }, text: "Conversations and pending tasks are saved on this device so you can reload without losing a half-finished request." }));
+    rail.appendChild(dataCard);
+  }
+
+  function navigate(view) {
+    if (!VIEWS.includes(view)) return;
+    state.view = view;
+    if (state.drawerOpen) {
+      state.drawerOpen = false;
+    }
+    try {
+      if (window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
+    } catch (error) { /* ignore */ }
+    render();
+    const main = $("#mainContent");
+    if (main) main.focus({ preventScroll: true });
+    if (window.scrollTo) window.scrollTo(0, 0);
+  }
+
+  function openDrawer() {
+    state.drawerOpen = true;
+    state.lastFocus = doc.activeElement;
+    renderChrome();
+    renderMessages();
+    scrollChatToEnd();
+    const input = $("#assistantInputDrawer");
+    if (input) input.focus();
+  }
+
+  function closeDrawer() {
+    if (!state.drawerOpen) return;
+    state.drawerOpen = false;
+    renderChrome();
+    const ask = $("#askPocketly");
+    if (ask) ask.focus();
+  }
+
+  function sendMessage(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    const result = assistant.respond(state.data, clean, ctxFor());
+    if (result.error) {
+      showToast(result.error);
+      return;
+    }
+    commit(result.data, { scrollChat: true, focusComposer: true });
+  }
+
+  function handlePrompt(text) {
+    if (!text) return;
+    if (state.view !== "assistant" && !state.drawerOpen) openDrawer();
+    sendMessage(text);
+  }
+
+  /* ----------------------------- accounts ----------------------------- */
+
+  function renderAccounts() {
+    const root = $("#accountsContent");
+    if (!root) return;
+    root.textContent = "";
+    const data = state.data;
+    const fresh = finance.dataFreshness(data, now());
+
+    root.appendChild(el("div", { class: "page-intro" },
+      el("div", {},
+        el("h2", { text: "Accounts & security" }),
+        el("p", { text: "Connected balances are demo data stored in this browser only. Sync refreshes the local timestamps; nothing is sent to a server." })
+      ),
+      el("div", { class: "row wrap" },
+        el("button", { type: "button", class: "ghost-btn", dataset: { action: "reset-chat" } }, iconEl("refresh"), el("span", { text: "Reset conversation" })),
+        el("button", { type: "button", class: "ghost-btn", dataset: { action: "export-data" } }, iconEl("download"), el("span", { text: "Export JSON" }))
+      )
+    ));
+
+    const grid = el("div", { class: "grid two-col" });
+
+    /* Accounts card */
+    const accountsCard = el("section", { class: "card", style: { padding: "0", overflow: "hidden" } });
+    accountsCard.appendChild(el("div", { class: "card-head", style: { padding: "18px 18px 0" } },
+      el("div", {}, el("h2", { text: "Accounts & sources" }), el("p", { class: "card-sub", text: `${data.accounts.length} sources · ${fresh.stale ? "data may be stale" : "all up to date"}` })),
+      el("button", { type: "button", class: "primary-btn", dataset: { action: "sync-all" } }, iconEl("refresh"), el("span", { text: "Sync all" }))
+    ));
+    data.accounts.forEach((account) => {
+      const row = el("div", { class: "account-row" });
+      const iconWrap = el("span", { class: "account-icon" });
+      iconWrap.appendChild(iconEl(account.type === "credit" ? "card" : account.type === "wallet" || account.type === "savings" ? "wallet" : "bank"));
+      row.appendChild(iconWrap);
+      const main = el("div", { style: { minWidth: 0 } });
+      main.appendChild(el("div", { class: "account-name", text: account.name }));
+      const meta = el("div", { class: "account-meta" });
+      meta.appendChild(el("span", { text: `${account.institution} · ${account.type === "wallet" ? account.mask : `••${account.mask}`} · ${ACCOUNT_TYPE_LABEL[account.type] || account.type}` }));
+      meta.appendChild(el("span", { class: "badge", text: account.source }));
+      const status = el("span", { class: "row", style: { gap: "5px" } },
+        el("span", { class: `status-dot ${account.status}` }),
+        el("span", { text: `Synced ${timeAgo(account.lastSyncedAt)}` })
+      );
+      meta.appendChild(status);
+      main.appendChild(meta);
+      row.appendChild(main);
+      row.appendChild(el("div", { class: "account-balance" },
+        el("span", { class: account.balance < 0 ? "negative" : "", text: money(account.balance) }),
+        el("small", { text: account.balance < 0 ? (account.type === "credit" ? "Owed on card" : "Outstanding loan") : "Available" })
+      ));
+      accountsCard.appendChild(row);
+    });
+    accountsCard.appendChild(el("div", { style: { padding: "12px 18px", borderTop: "1px solid var(--line)", background: "var(--surface-2)" } },
+      el("p", { class: "small muted", text: "Net available = positive balances minus balances owed. Safe-to-spend only counts checking accounts." })
+    ));
+    grid.appendChild(accountsCard);
+
+    const rightCol = el("div", { class: "stack" });
+
+    /* Rules */
+    const rulesCard = el("section", { class: "card" });
+    rulesCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Automation rules" }), el("p", { class: "card-sub", text: "Rules can also be changed through the assistant with confirmation." }))));
+    data.rules.forEach((rule) => {
+      const row = el("div", { class: "perm-row" });
+      const text = el("div", { style: { minWidth: 0 } });
+      text.appendChild(el("strong", { text: rule.name }));
+      text.appendChild(el("span", { text: rule.description + (rule.lastTriggeredAt ? ` Last triggered ${timeAgo(rule.lastTriggeredAt)}.` : "") }));
+      row.appendChild(text);
+      row.appendChild(toggleSwitch(rule.enabled, { ruleToggle: rule.id }, `Toggle ${rule.name}`));
+      rulesCard.appendChild(row);
+    });
+    rightCol.appendChild(rulesCard);
+
+    /* Permissions */
+    const permCard = el("section", { class: "card" });
+    const permHead = el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Assistant permissions" }), el("p", { class: "card-sub", text: "Turning these off immediately blocks the assistant from reading or changing that data." })));
+    permCard.appendChild(permHead);
+    const permCols = el("div", { class: "grid two-col", style: { gap: "18px" } });
+    const readScopes = [["accounts", "Accounts & balances"], ["transactions", "Transactions & spending"], ["budgets", "Budgets"], ["goals", "Savings goals"], ["bills", "Bills & due dates"], ["rules", "Automation rules"]];
+    const writeScopes = [["budgets", "Budgets"], ["transactions", "Transaction categories"], ["goals", "Savings goals"], ["reminders", "Bill reminders"], ["rules", "Automation rules"]];
+    const readCol = el("div", {});
+    readCol.appendChild(el("p", { class: "eyebrow", style: { marginBottom: "4px" }, text: "Read access" }));
+    readScopes.forEach(([scope, label]) => {
+      const row = el("div", { class: "perm-row" });
+      row.appendChild(el("div", {}, el("strong", { text: label }), el("span", { text: "Assistant can read" })));
+      row.appendChild(toggleSwitch(Boolean(data.permissions.read[scope]), { permKind: "read", permScope: scope }, `Allow assistant to read ${label}`));
+      readCol.appendChild(row);
+    });
+    permCols.appendChild(readCol);
+    const writeCol = el("div", {});
+    writeCol.appendChild(el("p", { class: "eyebrow", style: { marginBottom: "4px" }, text: "Write access (still needs Confirm)" }));
+    writeScopes.forEach(([scope, label]) => {
+      const row = el("div", { class: "perm-row" });
+      row.appendChild(el("div", {}, el("strong", { text: label }), el("span", { text: "Assistant can propose changes" })));
+      row.appendChild(toggleSwitch(Boolean(data.permissions.write[scope]), { permKind: "write", permScope: scope }, `Allow assistant to change ${label}`));
+      writeCol.appendChild(row);
+    });
+    permCols.appendChild(writeCol);
+    permCard.appendChild(permCols);
+    rightCol.appendChild(permCard);
+
+    /* Data & privacy */
+    const dataCard = el("section", { class: "card" });
+    dataCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Your data" }), el("p", { class: "card-sub", text: "Stored under pocketly.finance.v2 in this browser's local storage." }))));
+    const dataActions = el("div", { class: "row wrap" });
+    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "export-data" } }, iconEl("download"), el("span", { text: "Export data as JSON" })));
+    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn danger-btn", dataset: { action: "reset-data" } }, iconEl("trash"), el("span", { text: "Reset demo data" })));
+    dataCard.appendChild(dataActions);
+    dataCard.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } },
+      el("div", {}, el("strong", { text: "Privacy by design" }), el("span", { text: "Pocketly has no backend, no analytics and no AI API. The assistant runs on deterministic rules and calculators in this page, so your financial data never leaves this device." }))
+    ));
+    rightCol.appendChild(dataCard);
+
+    grid.appendChild(rightCol);
+    root.appendChild(grid);
+  }
+
+  function toggleSwitch(checked, dataset, label) {
+    const wrap = el("label", { class: "switch" });
+    const input = el("input", { type: "checkbox", "aria-label": label, dataset });
+    input.checked = checked;
+    wrap.appendChild(input);
+    wrap.appendChild(el("span", { class: "track" }));
+    return wrap;
+  }
+
+  /* ------------------------------- modal ------------------------------ */
+
+  function closeModal() {
+    state.modal = null;
+    renderModal();
+  }
+
+  function openModal(modal) {
+    state.modal = modal;
+    renderModal();
+    const input = $("#budgetLimitInput");
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function renderModal() {
+    const root = $("#modalRoot");
+    if (!root) return;
+    root.textContent = "";
+    if (!state.modal) return;
+    const modal = state.modal;
+    if (modal.type === "budget") {
+      const category = modal.category;
+      const budget = state.data.budgets.find((item) => item.category === category);
+      if (!budget) return;
+      const backdrop = el("div", { class: "modal-backdrop", dataset: { action: "close-modal" } });
+      const dialog = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "budgetModalTitle" });
+      const head = el("div", { class: "modal-head" });
+      head.appendChild(el("div", {}, el("h2", { id: "budgetModalTitle", text: `Adjust ${category} budget` }), el("p", { text: "This is a manual change. You can undo it from the toast afterwards." })));
+      const close = el("button", { type: "button", class: "icon-btn", dataset: { action: "close-modal" }, "aria-label": "Close budget dialog" });
+      close.appendChild(iconEl("close"));
+      head.appendChild(close);
+      dialog.appendChild(head);
+      const body = el("div", { class: "modal-body" });
+      body.appendChild(el("div", { class: "diff-grid" },
+        el("div", { class: "diff-side" }, el("span", { text: "Before" }), el("strong", { text: money(budget.limit) }), el("small", { text: "current monthly limit" })),
+        el("div", { class: "diff-arrow" }, iconEl("arrowRight")),
+        el("div", { class: "diff-side after" }, el("span", { text: "After" }), el("strong", { id: "budgetModalAfter", text: money(budget.limit) }), el("small", { text: "new monthly limit" }))
+      ));
+      const input = numInput("budgetLimitInput", budget.limit, { min: "1", step: "100" });
+      const errorNode = el("p", { class: "small negative", id: "budgetModalError", hidden: true });
+      input.addEventListener("input", () => {
+        const value = Number(input.value);
+        const after = $("#budgetModalAfter");
+        if (after) after.textContent = Number.isFinite(value) && value > 0 ? money(value) : "—";
+        errorNode.hidden = true;
+      });
+      body.appendChild(field("New monthly limit (₹)", input, `Spent so far this month is tracked automatically. Current limit ${money(budget.limit)}.`));
+      body.appendChild(errorNode);
+      dialog.appendChild(body);
+      const actions = el("div", { class: "modal-actions" });
+      actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "close-modal" }, text: "Cancel" }));
+      actions.appendChild(el("button", { type: "button", class: "ghost-btn", id: "budgetAskAssistant", text: "Ask assistant instead" }));
+      actions.appendChild(el("button", { type: "button", class: "primary-btn", id: "budgetConfirmChange", text: "Confirm change" }));
+      dialog.appendChild(actions);
+      backdrop.appendChild(dialog);
+      root.appendChild(backdrop);
+      const confirm = $("#budgetConfirmChange");
+      if (confirm) confirm.addEventListener("click", () => confirmBudgetModal(category, input.value));
+      const ask = $("#budgetAskAssistant");
+      if (ask) ask.addEventListener("click", () => {
+        const value = Number(input.value);
+        if (!Number.isFinite(value) || value <= 0) {
+          errorNode.textContent = "Enter a positive monthly limit first.";
+          errorNode.hidden = false;
+          return;
+        }
+        closeModal();
+        if (state.view !== "assistant") openDrawer();
+        sendMessage(`Set my ${category} budget to ${Math.round(value)}`);
+      });
+    } else if (modal.type === "reset") {
+      const backdrop = el("div", { class: "modal-backdrop", dataset: { action: "close-modal" } });
+      const dialog = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "resetModalTitle" });
+      const head = el("div", { class: "modal-head" });
+      head.appendChild(el("div", {}, el("h2", { id: "resetModalTitle", text: "Reset demo data?" }), el("p", { text: "This clears every change, message, pending task and preference stored by Pocketly in this browser, then reloads the original demo snapshot." })));
+      const close = el("button", { type: "button", class: "icon-btn", dataset: { action: "close-modal" }, "aria-label": "Close reset dialog" });
+      close.appendChild(iconEl("close"));
+      head.appendChild(close);
+      dialog.appendChild(head);
+      const actions = el("div", { class: "modal-actions" });
+      actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "close-modal" }, text: "Keep my data" }));
+      actions.appendChild(el("button", { type: "button", class: "primary-btn", id: "resetConfirmButton", text: "Reset everything" }));
+      dialog.appendChild(actions);
+      backdrop.appendChild(dialog);
+      root.appendChild(backdrop);
+      const confirm = $("#resetConfirmButton");
+      if (confirm) confirm.addEventListener("click", resetEverything);
+    }
+  }
+
+  function confirmBudgetModal(category, rawValue) {
+    const value = Number(rawValue);
+    const errorNode = $("#budgetModalError");
+    if (!Number.isFinite(value) || value <= 0) {
+      if (errorNode) {
+        errorNode.textContent = "Enter a monthly limit greater than zero.";
+        errorNode.hidden = false;
+      }
+      return;
+    }
+    const newLimit = Math.round(value);
+    const previous = state.data;
+    const budget = previous.budgets.find((item) => item.category === category);
+    if (!budget) return;
+    if (budget.limit === newLimit) {
+      closeModal();
+      showToast(`${category} budget is already ${money(newLimit)}.`);
+      return;
+    }
+    const next = mutate((draft) => {
+      const target = draft.budgets.find((item) => item.category === category);
+      if (target) {
+        target.limit = newLimit;
+        target.updatedAt = finance.isoNow(now());
+      }
+    });
+    closeModal();
+    commit(next, { toast: { message: `${category} monthly limit: ${money(budget.limit)} → ${money(newLimit)}`, action: { label: "Undo", onClick: () => commit(previous, { toast: "Budget restored" }) } } });
+  }
+
+  function resetEverything() {
+    closeModal();
+    const fresh = finance.buildSeed(todayOf(), now());
+    state.data = fresh;
+    state.activityTab = "transactions";
+    state.txSearch = "";
+    state.txCategory = "all";
+    state.txType = "all";
+    state.tool = "savings";
+    state.toolInputs = {
+      savings: { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: "" },
+      debt: { monthlyPayment: 7700, strategy: "avalanche" },
+      whatif: { mode: "category_cut", category: "Dining", percent: 20, amount: 40000, months: 12 }
     };
-    writeSavedProgress();
-    renderReport();
+    try { window.localStorage.removeItem(THEME_KEY); } catch (error) { /* ignore */ }
+    applyTheme("light");
+    finance.saveState(window.localStorage, fresh);
+    render();
+    showToast("Demo data restored");
   }
 
-  function recordProgressInteraction(event) {
-    const target = event.target instanceof Element ? event.target : event.target.parentElement;
-    if (!target) return;
-    const panel = target.closest(".tab-panel");
-    if (panel) {
-      recordToolUse(panel.dataset.panel);
-      return;
-    }
-    const tab = target.closest("[data-tab]");
-    if (tab) recordToolUse(tab.dataset.tab);
-  }
+  /* ------------------------------ export ------------------------------ */
 
-  function refreshUsedSnapshots() {
-    const usedTools = toolDefinitions.filter((tool) => savedProgress.tools[tool.key]?.used);
-    if (usedTools.length === 0) return;
-    usedTools.forEach((tool) => {
-      savedProgress.tools[tool.key].snapshot = snapshotForTool(tool);
-    });
-    writeSavedProgress();
-    renderReport();
-  }
-
-  function clearSavedProgress() {
-    savedProgress = { version: 1, tools: {} };
-    document.querySelectorAll("[data-reflection]").forEach((textarea) => { textarea.value = ""; });
+  function exportData() {
     try {
-      window.localStorage.removeItem(progressStorageKey);
-    } catch (error) {
-      console.warn("Saved progress could not be removed from storage.", error);
-    }
-    renderReport();
-    showToast("Your saved report and decision notes have been cleared.");
-  }
-
-  function registerServiceWorker() {
-    const localDevelopment = window.location.protocol === "http:" &&
-      ["localhost", "127.0.0.1"].includes(window.location.hostname);
-    if (!("serviceWorker" in navigator) || (window.location.protocol !== "https:" && !localDevelopment)) return;
-    navigator.serviceWorker.register("./service-worker.js").catch((error) => {
-      console.warn("Offline support could not be enabled.", error);
-    });
-  }
-
-  // Every tool is recalculated from one guarded event boundary so input mistakes stay recoverable.
-  function recalculateAll() {
-    try {
-      calculateUnitPrices();
-      calculateOffers();
-      calculateTrapScore();
-      calculateValue();
-      calculateShrinkflation();
-      calculateEmi();
-      calculateSubscription();
-      calculateCart();
-      calculateSuiteTools();
-      updateSavingsPill();
-    } catch (error) {
-      console.error("Pocketly calculation error:", error);
-      showToast("A calculation could not be updated. Check the entered values and try again.");
-    }
-  }
-
-  let reflectionVisible = false;
-
-  function applyReflectionVisibility() {
-    const toggle = byId("reflectionToggle");
-    let activeBox = null;
-    document.querySelectorAll(".tab-panel").forEach((panel) => {
-      const box = panel.querySelector(".reflection-box");
-      if (!box) return;
-      const show = reflectionVisible && !panel.hidden;
-      box.hidden = !show;
-      if (show) activeBox = box;
-    });
-    if (!toggle) return;
-    toggle.setAttribute("aria-pressed", String(reflectionVisible));
-    if (activeBox) toggle.setAttribute("aria-controls", activeBox.id);
-  }
-
-  function activateTab(name, focus = false) {
-    document.querySelectorAll("[data-tab]").forEach((tab) => {
-      const active = tab.dataset.tab === name;
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-      if (active) {
-        tab.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-        if (focus) tab.focus();
-      }
-    });
-    document.querySelectorAll("[data-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.panel !== name;
-    });
-    applyReflectionVisibility();
-  }
-
-  const presets = {
-    rice: { unit: "g", A: ["Grain House", 365, 5, 0, 5000], B: ["Value Basket", 299, 0, 0, 4000] },
-    snacks: { unit: "g", A: ["Crunch Club", 30, 0, 0, 60], B: ["Snack Stop", 28, 0, 0, 45] },
-    local: { unit: "pieces", A: ["CloudMart", 159, 10, 39, 1], B: ["Corner Store", 180, 0, 0, 1] }
-  };
-
-  function setUnitOption(suffix, brand, price, discount, fee, quantity, accessories = 0, warrantyPlan = 0, returnFee = 0, warrantyMonths = 12) {
-    setText(`brand${suffix}`, "");
-    byId(`brand${suffix}`).value = brand;
-    byId(`price${suffix}`).value = String(price);
-    byId(`discount${suffix}`).value = String(discount);
-    byId(`fee${suffix}`).value = String(fee);
-    byId(`quantity${suffix}`).value = String(quantity);
-    byId(`accessories${suffix}`).value = String(accessories);
-    byId(`warrantyPlan${suffix}`).value = String(warrantyPlan);
-    byId(`returnFee${suffix}`).value = String(returnFee);
-    byId(`warrantyMonths${suffix}`).value = String(warrantyMonths);
-  }
-
-  function applyPreset(name) {
-    const preset = presets[name];
-    if (!preset) return;
-    byId("measurementUnit").value = preset.unit;
-    ["A", "B"].forEach((suffix) => {
-      const [brand, price, discount, fee, quantity] = preset[suffix];
-      setUnitOption(suffix, brand, price, discount, fee, quantity, 0, 0, 0, 12);
-    });
-    document.querySelectorAll("[data-preset]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.preset === name)));
-    byId("scenarioSelect").value = "";
-    recalculateAll();
-  }
-
-  function setTrapChecks(indices) {
-    document.querySelectorAll("[data-trap]").forEach((check, index) => { check.checked = indices.includes(index); });
-  }
-
-  function setCartScenario(items) {
-    cartItems = items.map((item) => ({ ...item }));
-    nextCartItemId = Math.max(0, ...cartItems.map((item) => item.id)) + 1;
-    renderCartItems();
-  }
-
-  // "Load sample scenario" covers every tool so a student can see one worked example quickly.
-  const scenarios = [
-    {
-      key: "unit-online-local",
-      tool: "unit",
-      label: "1 · Unit price — delivery, warranty plan and return fee",
-      apply() {
-        byId("measurementUnit").value = "pieces";
-        setUnitOption("A", "CloudMart", 159, 10, 39, 1, 0, 0, 49, 6);
-        setUnitOption("B", "Corner Store", 180, 0, 0, 1, 0, 0, 0, 12);
-      }
-    },
-    {
-      key: "offers-was-now",
-      tool: "offers",
-      label: "2 · Offer decoder — inflated 'was' price + capped cashback",
-      apply() {
-        setText("buyX", ""); byId("buyX").value = "2";
-        byId("getY").value = "1";
-        byId("itemPrice").value = "60";
-        byId("cartBill").value = "2500";
-        byId("cashbackPct").value = "20";
-        byId("cashbackCap").value = "200";
-        byId("priceNow").value = "1899";
-        byId("priceWas").value = "2499";
-        byId("priceTypical").value = "1999";
-        byId("priceLow").value = "1799";
-        byId("priceCheckedOn").value = daysAgoIso(12);
-      }
-    },
-    {
-      key: "traps-high",
-      tool: "traps",
-      label: "3 · Trick scanner — urgency, anchor pricing and drip fees",
-      apply() { setTrapChecks([0, 1, 3]); }
-    },
-    {
-      key: "value-want",
-      tool: "value",
-      label: "4 · Need vs. want — ₹2,400 want used 20 times",
-      apply() {
-        byId("purchaseCategory").value = "want";
-        document.querySelectorAll("[data-category]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.category === "want")));
-        byId("totalCost").value = "2400";
-        byId("estimatedUses").value = "20";
-      }
-    },
-    {
-      key: "shrink-snack",
-      tool: "shrink",
-      label: "5 · Shrinkflation — 500 g to 450 g at the same price",
-      apply() {
-        byId("shrinkUnit").value = "g";
-        byId("oldQuantity").value = "500";
-        byId("oldPrice").value = "100";
-        byId("newQuantity").value = "450";
-        byId("newPrice").value = "100";
-      }
-    },
-    {
-      key: "emi-six-month",
-      tool: "emi",
-      label: "6 · EMI decoder — six-month plan with fees and lost cash discount",
-      apply() {
-        byId("emiPrice").value = "30000";
-        byId("emiMonths").value = "6";
-        byId("processingFee").value = "499";
-        byId("hiddenCharges").value = "1";
-        byId("foregoneDiscount").value = "1500";
-      }
-    },
-    {
-      key: "subscriptions-gaming",
-      tool: "subscriptions",
-      label: "7 · Subscriptions — ₹149 gaming pass every month",
-      apply() {
-        byId("serviceName").value = "Gaming Pass";
-        byId("billingCycle").value = "monthly";
-        byId("subscriptionFee").value = "149";
-      }
-    },
-    {
-      key: "cart-over-budget",
-      tool: "cart",
-      label: "8 · Smart cart — over-budget cart with a card offer and shipping rule",
-      apply() {
-        byId("targetBudget").value = "2000";
-        byId("cartFreeShippingThreshold").value = "999";
-        byId("cartShippingFee").value = "79";
-        byId("cartOfferMin").value = "2000";
-        byId("cartCardDiscount").value = "150";
-        setCartScenario([
-          { id: 1, name: "School supplies", price: 650, type: "need" },
-          { id: 2, name: "Vegetables", price: 200, type: "need" },
-          { id: 3, name: "Headphones", price: 1499, type: "want" },
-          { id: 4, name: "Treat snack", price: 200, type: "want" }
-        ]);
-      }
-    },
-    {
-      key: "life-sneakers",
-      tool: "life",
-      label: "9 · Life cost — ₹3,600 sneakers on a ₹30,000 salary",
-      apply() {
-        byId("lifeName").value = "Trendy Sneakers";
-        byId("lifePrice").value = "3600";
-        byId("lifeIncome").value = "30000";
-        byId("lifeHours").value = "160";
-      }
-    },
-    {
-      key: "cpu-want",
-      tool: "cpu",
-      label: "10 · Cost per use — ₹2,400 want used 12 times",
-      apply() {
-        setPressed("cpuWant", true);
-        setPressed("cpuNeed", false);
-        byId("cpuCost").value = "2400";
-        byId("cpuUses").value = "12";
-      }
-    },
-    {
-      key: "bundle-overbuy",
-      tool: "bundle",
-      label: "11 · Bundle check — buy 2 get 1 free when you need only one",
-      apply() {
-        byId("bundleSingle").value = "250";
-        byId("bundleDiscount").value = "10";
-        setPressed("bundleOfferType", true);
-        setPressed("bundleComboType", false);
-        byId("bundlePaid").value = "2";
-        byId("bundleFree").value = "1";
-        byId("bundleNeed").value = "1";
-        byId("bundleCombo").value = "650";
-        byId("bundleSingleFees").value = "0";
-        byId("bundleBundleFees").value = "0";
-      }
-    },
-    {
-      key: "split-bank-offer",
-      tool: "split",
-      label: "12 · Split cart — bank offer, proportional discount and shipping",
-      apply() {
-        byId("splitYou").value = "3200";
-        byId("splitFriend").value = "2100";
-        byId("splitThreshold").value = "5000";
-        byId("splitDiscount").value = "750";
-        setPressed("splitProp", true);
-        setPressed("splitEqual", false);
-        byId("splitFreeShippingThreshold").value = "6000";
-        byId("splitShippingFee").value = "79";
-      }
-    },
-    {
-      key: "repair-laptop",
-      tool: "repair",
-      label: "13 · Repair vs. replace — ₹4,500 repair on an ₹18,000 laptop",
-      apply() {
-        byId("repairName").value = "Smartphone / Study Laptop";
-        byId("repairCost").value = "4500";
-        byId("repairNew").value = "18000";
-        byId("repairAge").value = "2";
-        byId("repairLife").value = "4";
-      }
-    }
-  ];
-
-  function loadScenario(key) {
-    const scenario = scenarios.find((item) => item.key === key);
-    if (!scenario) return false;
-    scenario.apply();
-    byId("scenarioSelect").value = scenario.key;
-    activateTab(scenario.tool);
-    recalculateAll();
-    recordToolUse(scenario.tool);
-    showToast(`Sample loaded: ${scenario.label.replace(/^\d+ · /, "")}`);
-    return true;
-  }
-
-  function resetApp() {
-    document.querySelectorAll("input").forEach((input) => {
-      if (input.type === "checkbox" || input.type === "radio") input.checked = input.defaultChecked;
-      else input.value = input.defaultValue;
-    });
-    document.querySelectorAll("textarea:not([data-reflection])").forEach((textarea) => { textarea.value = textarea.defaultValue; });
-    document.querySelectorAll("select").forEach((select) => {
-      const selectedDefault = [...select.options].find((option) => option.defaultSelected);
-      select.value = selectedDefault ? selectedDefault.value : select.options[0].value;
-    });
-    byId("priceCheckedOn").value = todayIso();
-    document.querySelectorAll("[data-preset]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.preset === "rice")));
-    document.querySelectorAll("[data-category]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.category === "want")));
-    setPressed("cpuWant", true);
-    setPressed("cpuNeed", false);
-    setPressed("bundleOfferType", true);
-    setPressed("bundleComboType", false);
-    setPressed("splitProp", true);
-    setPressed("splitEqual", false);
-    byId("estimatedUses").value = "20";
-    byId("scenarioSelect").value = "";
-    cartItems = defaultCartItems.map((item) => ({ ...item }));
-    nextCartItemId = 4;
-    renderCartItems();
-    activateTab("unit");
-    recalculateAll();
-    refreshUsedSnapshots();
-    showToast("All tools are reset to their shopping examples.");
-  }
-
-  function shareSummary() {
-    const report = [
-      "Pocketly: Shopping & Budgeting (learning estimates, not financial advice)",
-      `Unit price: ${byId("unitWinner").textContent} ${byId("unitSaving").textContent}`,
-      `Offer decoder: BOGO true discount ${byId("bogoDiscount").textContent}; cashback ${byId("actualCashback").textContent} (${byId("cashbackDiscount").textContent} actual); price check ${byId("saleVerdict").textContent} — ${byId("priceFreshness").textContent}`,
-      `Marketing trap score: ${byId("trapCount").textContent} tactics`,
-      `Need / want: ${byId("costPerUse").textContent} per use; five-year illustration ${byId("opportunityCost").textContent}`,
-      `Shrinkflation: ${byId("hiddenHike").textContent} hidden unit-price change`,
-      `EMI: ${byId("emiTrueTotal").textContent} total; ${byId("emiAnnualRate").textContent} estimated annual cost rate`,
-      `Subscription: ${byId("drainOneYear").textContent} one-year drain; ${byId("subscriptionWealth").textContent} illustrative ten-year invested value`,
-      `Smart cart: subtotal ${byId("cartTotal").textContent}, card offer ${byId("cartOfferDiscount").textContent}, shipping ${byId("cartShipping").textContent}, payable ${byId("cartPayable").textContent} of ${formatMoney(readNumber("targetBudget"))} budget; wants are ${byId("wantsShare").textContent}`,
-      `Hours of life: ${byId("lifeNeeded").textContent} for ${byId("lifeProduct").textContent}`,
-      `Cost per use: ${byId("cpuPerUse").textContent}; ${byId("cpuVerdict").textContent}`,
-      `Bundle check: ${byId("bundleVerdict").textContent} (needed items ${byId("bundleNeedCash").textContent}; bundle ${byId("bundleCash").textContent})`,
-      `Split cart: ${byId("splitStatus").textContent}; discount ${byId("splitDiscountApplied").textContent}; shipping ${byId("splitShipping").textContent}; you pay ${byId("splitYouPay").textContent}, friend pays ${byId("splitFriendPay").textContent}`,
-      `Repair advisor: ${byId("repairVerdict").textContent}`
-    ].join("\n");
-    copyText(report, "Summary copied. Paste it into your project notes or message.", "This browser blocked clipboard access. Try Share summary in a browser that allows copying.");
-  }
-
-  function copyText(text, successMessage, errorMessage) {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    let copied = false;
-    try { copied = document.execCommand("copy"); } catch (error) { console.error("Could not copy text:", error); }
-    textarea.remove();
-    showToast(copied ? successMessage : errorMessage);
-  }
-
-  function makeManifestUrl() {
-    const iconSvg = "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 192 192'><defs><linearGradient id='g' x1='20' y1='12' x2='172' y2='180' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='#fdf2bd'/><stop offset='.45' stop-color='#f4d675'/><stop offset='.8' stop-color='#d4af37'/><stop offset='1' stop-color='#b58a1f'/></linearGradient></defs><rect width='192' height='192' rx='42' fill='url(#g)'/><rect x='5' y='5' width='182' height='182' rx='37' fill='none' stroke='#fff7d6' stroke-opacity='.55' stroke-width='3'/><path d='M28 34h17l19 91a12 12 0 0 0 12 10h65a12 12 0 0 0 12-9l16-62H58' fill='none' stroke='#171204' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/><circle cx='83' cy='158' r='10' fill='#171204'/><circle cx='142' cy='158' r='10' fill='#171204'/><path d='m75 83 21 21 38-41' fill='none' stroke='#171204' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/></svg>";
-    const icon = `data:image/svg+xml,${encodeURIComponent(iconSvg)}`;
-    const appUrl = new URL(window.location.href);
-    appUrl.search = "";
-    appUrl.hash = "";
-    const manifest = { name: "Pocketly", short_name: "Pocketly", description: "Everyday shopping and budgeting tools for smarter buying decisions.", start_url: appUrl.href, scope: new URL(".", appUrl).href, display: "standalone", background_color: "#050806", theme_color: "#050806", icons: [{ src: icon, sizes: "any", type: "image/svg+xml", purpose: "any" }] };
-    return `data:application/manifest+json,${encodeURIComponent(JSON.stringify(manifest))}`;
-  }
-
-  async function fetchText(url) {
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-    return response.text();
-  }
-
-  // The downloaded app embeds the same HTML, CSS and JS files, so it needs no sibling files.
-  async function downloadStandaloneFile() {
-    try {
-      const [html, tailwindCss, stylesCss, coreJs, appJs] = await Promise.all([
-        fetchText("./index.html"),
-        fetchText("./tailwind.css"),
-        fetchText("./styles.css"),
-        fetchText("./core.js"),
-        fetchText("./app.js")
-      ]);
-      const closeTag = (tag, source) => source.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`);
-      // Use a replacer function so "$" sequences inside CSS or JS are kept literally.
-      const replaceRequired = (source, search, replacement) => {
-        if (!source.includes(search)) throw new Error(`The app shell is missing ${search}.`);
-        return source.replace(search, () => replacement);
-      };
-      let standalone = html;
-      standalone = replaceRequired(standalone, '<link rel="stylesheet" href="./tailwind.css">', `<style>${closeTag("style", tailwindCss)}</style>`);
-      standalone = replaceRequired(standalone, '<link rel="stylesheet" href="./styles.css">', `<style>${closeTag("style", stylesCss)}</style>`);
-      standalone = replaceRequired(standalone, '<script src="./core.js" defer></script>', `<script>${closeTag("script", coreJs)}</script>`);
-      standalone = replaceRequired(standalone, '<script src="./app.js" defer></script>', `<script>${closeTag("script", appJs)}</script>`);
-      const manifestUrl = makeManifestUrl().replace(/"/g, "&quot;");
-      standalone = standalone.replace("</head>", `  <link rel="manifest" href="${manifestUrl}">\n</head>`);
-      const blob = new Blob([standalone], { type: "text/html;charset=utf-8" });
+      const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "Pocketly-Standalone.html";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
-      showToast("Self-contained Pocketly file downloaded. Open it on your device, then choose Add to Home Screen if you like.");
+      const link = el("a", { href: url, download: `pocketly-data-${todayOf()}.json` });
+      doc.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Exported pocketly data as JSON.");
     } catch (error) {
-      console.error("Standalone download failed:", error);
-      showToast("The standalone download needs the hosted app files. Open the HTTPS site, or use Add to Home Screen in your browser.");
+      showToast("Export isn't available in this browser.");
     }
   }
 
-  function installOrDownload() {
-    if (!deferredInstallPrompt) {
-      downloadStandaloneFile();
+  /* ------------------------------ events ------------------------------ */
+
+  function readToolNumber(id, fallback) {
+    const node = doc.getElementById(id);
+    if (!node) return fallback;
+    const value = Number(node.value);
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  function handleSubmit(event) {
+    const form = event.target.closest ? event.target.closest("form") : null;
+    if (!form) return;
+    if (form.dataset.composer) {
+      event.preventDefault();
+      const input = form.querySelector(".composer-input");
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      sendMessage(text);
       return;
     }
-    deferredInstallPrompt.prompt();
-    deferredInstallPrompt.userChoice.then((choice) => {
-      showToast(choice.outcome === "accepted" ? "Pocketly was added to your apps." : "Install dismissed. You can try again from this button.");
-    }).catch(() => downloadStandaloneFile()).finally(() => { deferredInstallPrompt = null; });
+    if (form.id === "toolSavingsForm") {
+      event.preventDefault();
+      const target = readToolNumber("toolSavingsTarget", 0);
+      const targetDate = ($("#toolSavingsDate") || {}).value || "";
+      state.toolInputs.savings = {
+        target: target > 0 ? target : state.toolInputs.savings.target,
+        current: Math.max(0, readToolNumber("toolSavingsCurrent", 0)),
+        monthly: Math.max(0, readToolNumber("toolSavingsMonthly", 0)),
+        annualReturnPct: Math.max(0, Math.min(30, readToolNumber("toolSavingsReturn", 6.5))),
+        targetDate: finance.isIsoDate(targetDate) ? targetDate : state.toolInputs.savings.targetDate
+      };
+      renderTools();
+      showToast("Savings plan recalculated");
+      return;
+    }
+    if (form.id === "toolDebtForm") {
+      event.preventDefault();
+      state.toolInputs.debt = {
+        monthlyPayment: Math.max(0, readToolNumber("toolDebtPayment", state.toolInputs.debt.monthlyPayment)),
+        strategy: ($("#toolDebtStrategy") || {}).value === "snowball" ? "snowball" : "avalanche"
+      };
+      renderTools();
+      showToast("Payoff simulation updated");
+      return;
+    }
+    if (form.id === "toolWhatIfForm") {
+      event.preventDefault();
+      const mode = ($("#toolWhatIfMode") || {}).value || "category_cut";
+      state.toolInputs.whatif = {
+        mode,
+        category: ($("#toolWhatIfCategory") || {}).value || "Dining",
+        percent: Math.max(0, Math.min(100, readToolNumber("toolWhatIfPercent", 0))),
+        amount: Math.max(0, readToolNumber("toolWhatIfAmount", 0)),
+        months: Math.max(1, Math.min(60, Math.round(readToolNumber("toolWhatIfMonths", 12))))
+      };
+      renderTools();
+      showToast("Scenario recalculated");
+      return;
+    }
+  }
+
+  function handleChange(event) {
+    const target = event.target;
+    if (!target || !target.matches) return;
+    if (target.matches("[data-tx-category]")) {
+      const txId = target.dataset.txCategory;
+      const nextCategory = target.value;
+      const previous = state.data;
+      const tx = previous.transactions.find((item) => item.id === txId);
+      if (!tx || tx.category === nextCategory) return;
+      const oldCategory = tx.category;
+      const next = mutate((draft) => {
+        const draftTx = draft.transactions.find((item) => item.id === txId);
+        if (!draftTx) return;
+        draftTx.category = nextCategory;
+        draftTx.categoryOverridden = true;
+      });
+      commit(next, { toast: { message: `Moved ${tx.merchant} from ${oldCategory} to ${nextCategory}`, action: { label: "Undo", onClick: () => commit(previous, { toast: "Category restored" }) } } });
+      return;
+    }
+    if (target.matches("[data-rule-toggle]")) {
+      const ruleId = target.dataset.ruleToggle;
+      const enabled = target.checked;
+      const previous = state.data;
+      const rule = previous.rules.find((item) => item.id === ruleId);
+      if (!rule) return;
+      const next = mutate((draft) => {
+        const draftRule = draft.rules.find((item) => item.id === ruleId);
+        if (draftRule) draftRule.enabled = enabled;
+      });
+      commit(next, { toast: { message: `“${rule.name}” turned ${enabled ? "on" : "off"}`, action: { label: "Undo", onClick: () => commit(previous, { toast: "Rule restored" }) } } });
+      return;
+    }
+    if (target.matches("[data-perm-kind]")) {
+      const kind = target.dataset.permKind;
+      const scope = target.dataset.permScope;
+      const value = target.checked;
+      const next = mutate((draft) => {
+        if (draft.permissions[kind]) draft.permissions[kind][scope] = value;
+      });
+      const label = scope.replace(/_/g, " ");
+      commit(next, { toast: `${value ? "Allowed" : "Blocked"} assistant ${kind} access to ${label}` });
+    }
+  }
+
+  function handleClick(event) {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    const promptEl = target.closest("[data-prompt]");
+    if (promptEl) {
+      event.preventDefault();
+      handlePrompt(promptEl.dataset.prompt);
+      return;
+    }
+    const navEl = target.closest("[data-nav]");
+    if (navEl) {
+      event.preventDefault();
+      navigate(navEl.dataset.nav);
+      return;
+    }
+    const actionEl = target.closest("[data-action]");
+    if (!actionEl) return;
+    const action = actionEl.dataset.action;
+    if (action === "toggle-theme") { toggleTheme(); return; }
+    if (action === "open-drawer") { openDrawer(); return; }
+    if (action === "close-drawer") { closeDrawer(); return; }
+    if (action === "open-accounts") { navigate("accounts"); return; }
+    if (action === "open-budgets") { state.activityTab = "budgets"; navigate("activity"); return; }
+    if (action === "navigate") { navigate(actionEl.dataset.view || "home"); return; }
+    if (action === "activity-tab") { state.activityTab = actionEl.dataset.tab === "budgets" ? "budgets" : "transactions"; renderActivity(); return; }
+    if (action === "tool-tab") { state.tool = actionEl.dataset.tool || "savings"; renderTools(); return; }
+    if (action === "tool-reset") {
+      const key = actionEl.dataset.tool;
+      if (key === "savings") state.toolInputs.savings = { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: finance.addMonths(todayOf(), 24) };
+      if (key === "debt") state.toolInputs.debt = { monthlyPayment: 7700, strategy: "avalanche" };
+      if (key === "whatif") state.toolInputs.whatif = { mode: "category_cut", category: "Dining", percent: 20, amount: 40000, months: 12 };
+      renderTools();
+      return;
+    }
+    if (action === "clear-tx-filters") {
+      state.txSearch = "";
+      state.txCategory = "all";
+      state.txType = "all";
+      renderActivity();
+      return;
+    }
+    if (action === "open-budget-modal") { openModal({ type: "budget", category: actionEl.dataset.category }); return; }
+    if (action === "close-modal") {
+      if (actionEl.classList.contains("modal-backdrop") && target !== actionEl) return;
+      closeModal();
+      return;
+    }
+    if (action === "reset-data") { openModal({ type: "reset" }); return; }
+    if (action === "reset-chat") {
+      const result = assistant.resetConversation(state.data, ctxFor());
+      commit(result.data, { scrollChat: true, toast: "Conversation reset" });
+      return;
+    }
+    if (action === "export-data") { exportData(); return; }
+    if (action === "sync-all") {
+      const previous = state.data;
+      const stamp = finance.isoNow(now());
+      const next = mutate((draft) => {
+        draft.accounts.forEach((account) => {
+          if (account.source === "connected") {
+            account.lastSyncedAt = stamp;
+            account.status = "synced";
+          }
+        });
+        draft.meta.lastSyncedAt = stamp;
+      });
+      commit(next, { toast: { message: "Connected accounts refreshed — figures are up to date.", action: { label: "Undo", onClick: () => commit(previous, { toast: "Sync timestamps restored" }) } } });
+      return;
+    }
+    if (action === "confirm-action") {
+      const result = assistant.confirmAction(state.data, actionEl.dataset.id, ctxFor());
+      if (!result.ok) { showToast(result.error || "Couldn't confirm that action."); return; }
+      commit(result.data, { scrollChat: true });
+      return;
+    }
+    if (action === "cancel-action") {
+      const result = assistant.cancelAction(state.data, actionEl.dataset.id, ctxFor());
+      if (!result.ok) { showToast(result.error || "Couldn't cancel that action."); return; }
+      commit(result.data, { scrollChat: true });
+      return;
+    }
+    if (action === "edit-action") {
+      const result = assistant.editAction(state.data, actionEl.dataset.id, ctxFor());
+      if (!result.ok) { showToast(result.error || "Couldn't edit that action."); return; }
+      commit(result.data, { scrollChat: true, focusComposer: true });
+      return;
+    }
+    if (action === "undo-action") {
+      const result = assistant.undoAction(state.data, actionEl.dataset.id, ctxFor());
+      if (!result.ok) {
+        if (result.data && result.data !== state.data) commit(result.data, { scrollChat: true, toast: result.error || "Couldn't undo that action." });
+        else showToast(result.error || "Couldn't undo that action.");
+        return;
+      }
+      commit(result.data, { scrollChat: true });
+    }
+  }
+
+  function handleKeydown(event) {
+    if (event.key !== "Escape") return;
+    if (state.modal) { closeModal(); return; }
+    if (state.drawerOpen) closeDrawer();
   }
 
   function bindEvents() {
-    updateThemeControl(document.documentElement.dataset.theme || "dark");
-    byId("themeToggle").addEventListener("click", () => {
-      setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-    });
-    byId("reflectionToggle").addEventListener("click", () => {
-      reflectionVisible = !reflectionVisible;
-      applyReflectionVisibility();
-      if (reflectionVisible) {
-        document.querySelector(".tab-panel:not([hidden]) .reflection-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    doc.addEventListener("click", handleClick);
+    doc.addEventListener("submit", handleSubmit);
+    doc.addEventListener("change", handleChange);
+    doc.addEventListener("keydown", handleKeydown);
+    window.addEventListener("hashchange", () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (VIEWS.includes(hash) && hash !== state.view) {
+        state.view = hash;
+        render();
       }
-    });
-    const documentationPanel = byId("documentationPanel");
-    const documentationBackdrop = byId("inspectorBackdrop");
-    const documentationToggle = byId("documentationToggle");
-    const setDocumentationOpen = (open, restoreFocus = false) => {
-      documentationPanel.hidden = !open;
-      documentationBackdrop.hidden = !open;
-      documentationToggle.setAttribute("aria-pressed", String(open));
-      document.body.classList.toggle("drawer-open", open);
-      if (open) {
-        documentationPanel.scrollTop = 0;
-        byId("documentationClose")?.focus();
-      } else if (restoreFocus) {
-        documentationToggle.focus();
-      }
-    };
-    documentationToggle.addEventListener("click", () => setDocumentationOpen(documentationPanel.hidden));
-    byId("documentationClose").addEventListener("click", () => setDocumentationOpen(false, true));
-    documentationBackdrop.addEventListener("click", () => setDocumentationOpen(false, true));
-    document.addEventListener("keydown", (event) => {
-      if (documentationPanel.hidden) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setDocumentationOpen(false, true);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const focusable = [...documentationPanel.querySelectorAll('a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
-        .filter((node) => !node.hidden && node.offsetParent !== null);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    });
-    const headerMore = byId("headerMore");
-    if (headerMore) {
-      headerMore.querySelectorAll("[role='menuitem']").forEach((item) => {
-        item.addEventListener("click", () => { headerMore.open = false; });
-      });
-      document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && headerMore.open) {
-          headerMore.open = false;
-          headerMore.querySelector("summary")?.focus();
-        }
-      });
-      document.addEventListener("click", (event) => {
-        if (headerMore.open && !headerMore.contains(event.target)) headerMore.open = false;
-      });
-    }
-    document.addEventListener("click", (event) => {
-      const close = event.target.closest("[data-reflection-close]");
-      if (!close) return;
-      reflectionVisible = false;
-      applyReflectionVisibility();
-      byId("reflectionToggle")?.focus();
-    });
-    document.querySelectorAll("[data-empty-scenario]").forEach((button) => {
-      button.addEventListener("click", () => loadScenario(button.dataset.emptyScenario));
-    });
-    document.addEventListener("input", recalculateAll);
-    document.addEventListener("change", recalculateAll);
-    document.addEventListener("input", recordProgressInteraction);
-    document.addEventListener("change", recordProgressInteraction);
-    document.addEventListener("click", recordProgressInteraction);
-    document.querySelectorAll("[data-tool-scroll]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const rail = byId("toolRail");
-        rail.scrollBy({
-          left: button.dataset.toolScroll === "right" ? 420 : -420,
-          behavior: "smooth"
-        });
-      });
-    });
-    document.querySelectorAll("[data-tab]").forEach((tab) => {
-      tab.addEventListener("click", () => activateTab(tab.dataset.tab));
-      tab.addEventListener("keydown", (event) => {
-        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-        event.preventDefault();
-        const tabs = [...document.querySelectorAll("[data-tab]")];
-        const nextIndex = (tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-        activateTab(tabs[nextIndex].dataset.tab, true);
-        recordToolUse(tabs[nextIndex].dataset.tab);
-      });
-    });
-    byId("scenarioSelect").addEventListener("change", (event) => {
-      if (event.target.value) loadScenario(event.target.value);
-    });
-    byId("loadScenarioButton").addEventListener("click", () => {
-      const selected = byId("scenarioSelect").value;
-      if (!selected) {
-        showToast("Choose a sample scenario from the list first.");
-        return;
-      }
-      loadScenario(selected);
-    });
-    document.querySelectorAll("[data-preset]").forEach((button) => button.addEventListener("click", () => applyPreset(button.dataset.preset)));
-    document.querySelectorAll("[data-category]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const category = button.dataset.category;
-        byId("purchaseCategory").value = category;
-        document.querySelectorAll("[data-category]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
-        recalculateAll();
-      });
-    });
-    document.querySelectorAll("[data-life-hours]").forEach((button) => button.addEventListener("click", () => {
-      byId("lifeHours").value = button.dataset.lifeHours;
-      recalculateAll();
-    }));
-    document.querySelectorAll("[data-cpu-uses]").forEach((button) => button.addEventListener("click", () => {
-      byId("cpuUses").value = button.dataset.cpuUses;
-      recalculateAll();
-    }));
-    byId("cpuWant").addEventListener("click", () => {
-      setPressed("cpuWant", true);
-      setPressed("cpuNeed", false);
-      recalculateAll();
-    });
-    byId("cpuNeed").addEventListener("click", () => {
-      setPressed("cpuWant", false);
-      setPressed("cpuNeed", true);
-      recalculateAll();
-    });
-    byId("bundleOfferType").addEventListener("click", () => {
-      setPressed("bundleOfferType", true);
-      setPressed("bundleComboType", false);
-      recalculateAll();
-    });
-    byId("bundleComboType").addEventListener("click", () => {
-      setPressed("bundleOfferType", false);
-      setPressed("bundleComboType", true);
-      recalculateAll();
-    });
-    byId("splitProp").addEventListener("click", () => {
-      setPressed("splitProp", true);
-      setPressed("splitEqual", false);
-      recalculateAll();
-    });
-    byId("splitEqual").addEventListener("click", () => {
-      setPressed("splitProp", false);
-      setPressed("splitEqual", true);
-      recalculateAll();
-    });
-    byId("splitCopy").addEventListener("click", () => {
-      const text = `Split Cart Bill\nCombined cart: ${formatMoney(getSplitResult().combined)}\nDiscount applied: ${byId("splitDiscountApplied").textContent} (you ${byId("splitYourShare").textContent}, friend ${byId("splitFriendShare").textContent})\nShipping on pooled order: ${byId("splitShipping").textContent}\nYour cart: ${formatMoney(readNumber("splitYou"))} → you pay ${byId("splitYouPay").textContent}\nFriend cart: ${formatMoney(readNumber("splitFriend"))} → friend pays ${byId("splitFriendPay").textContent}`;
-      copyText(text, "Split bill copied. Paste it into WhatsApp.", "Clipboard access was blocked. Select the totals to copy them manually.");
-    });
-    document.querySelectorAll("[data-uses]").forEach((button) => button.addEventListener("click", () => {
-      byId("estimatedUses").value = button.dataset.uses;
-      recalculateAll();
-    }));
-    document.querySelectorAll("[data-subscription]").forEach((button) => button.addEventListener("click", () => {
-      const examples = {
-        gaming: ["Gaming Pass", 149],
-        media: ["Music / Video App", 199],
-        cloud: ["Cloud / App Trial", 299]
-      };
-      const selection = examples[button.dataset.subscription];
-      if (!selection) return;
-      byId("serviceName").value = selection[0];
-      byId("subscriptionFee").value = String(selection[1]);
-      byId("billingCycle").value = "monthly";
-      recalculateAll();
-    }));
-    byId("cartForm").addEventListener("submit", addCartItem);
-    byId("cartItems").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-remove-cart-item]");
-      if (!button) return;
-      const id = Number(button.dataset.removeCartItem);
-      cartItems = cartItems.filter((item) => item.id !== id);
-      renderCartItems();
-      recalculateAll();
-    });
-    byId("resetButton").addEventListener("click", resetApp);
-    byId("shareButton").addEventListener("click", shareSummary);
-    byId("installButton").addEventListener("click", installOrDownload);
-    byId("clearDataButton").addEventListener("click", clearSavedProgress);
-    byId("printReportButton").addEventListener("click", () => window.print());
-    byId("toastClose").addEventListener("click", hideToast);
-    window.addEventListener("beforeinstallprompt", (event) => {
-      event.preventDefault();
-      deferredInstallPrompt = event;
-    });
-    window.addEventListener("appinstalled", () => {
-      deferredInstallPrompt = null;
-      showToast("Pocketly was installed successfully.");
     });
   }
 
-  function initialize() {
-    createRuleNotes();
-    createReflectionBoxes();
-    applyReflectionVisibility();
-    savedProgress = readSavedProgress();
-    toolDefinitions.forEach((tool) => {
-      const saved = savedProgress.tools[tool.key];
-      if (saved) byId(`reflection-${tool.key}`).value = saved.reflection;
-    });
-    const checkedOn = byId("priceCheckedOn");
-    if (checkedOn && !checkedOn.value) checkedOn.value = todayIso();
+  /* ------------------------------- boot ------------------------------- */
+
+  function render() {
+    renderChrome();
+    if (state.view === "home") renderHome();
+    else if (state.view === "activity") renderActivity();
+    else if (state.view === "tools") renderTools();
+    else if (state.view === "assistant") renderAssistant();
+    else if (state.view === "accounts") renderAccounts();
+    renderMessages();
+    renderRail();
+  }
+
+  function boot() {
+    hydrateStaticIcons();
+    let storedTheme = null;
+    try { storedTheme = window.localStorage.getItem(THEME_KEY); } catch (error) { /* ignore */ }
+    applyTheme(storedTheme === "dark" ? "dark" : "light");
+    const loaded = finance.loadState(window.localStorage, todayOf(), now());
+    state.data = loaded.data;
+    finance.saveState(window.localStorage, state.data);
+    const hash = window.location.hash.replace(/^#/, "");
+    if (VIEWS.includes(hash)) state.view = hash;
     bindEvents();
-    const manifestLink = document.querySelector('link[rel="manifest"]') || document.createElement("link");
-    manifestLink.rel = "manifest";
-    manifestLink.href = makeManifestUrl();
-    if (!manifestLink.parentNode) document.head.append(manifestLink);
-    renderCartItems();
-    recalculateAll();
-    renderReport();
-    registerServiceWorker();
-    const loadingScreen = byId("loadingScreen");
-    document.body.setAttribute("aria-busy", "false");
-    loadingScreen.setAttribute("aria-hidden", "true");
-    requestAnimationFrame(() => {
-      loadingScreen.classList.add("is-loaded");
-      loadingScreen.setAttribute("aria-hidden", "true");
-    });
+    render();
+    scrollChatToEnd();
+    doc.body.setAttribute("aria-busy", "false");
+    if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
+      try { navigator.serviceWorker.register("./service-worker.js").catch(() => {}); } catch (error) { /* ignore */ }
+    }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
-  else initialize();
-  window.addEventListener("load", recalculateAll, { once: true });
-  window.setTimeout(() => {
-    const loadingScreen = byId("loadingScreen");
-    if (!loadingScreen) return;
-    document.body.setAttribute("aria-busy", "false");
-    loadingScreen.setAttribute("aria-hidden", "true");
-    loadingScreen.classList.add("is-loaded");
-  }, 3000);
+  window.PocketlyApp = {
+    getState: () => state,
+    navigate: (view) => navigate(view),
+    sendMessage: (text) => sendMessage(text),
+    openDrawer: () => openDrawer(),
+    closeDrawer: () => closeDrawer()
+  };
+
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();

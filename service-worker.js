@@ -1,10 +1,11 @@
-const CACHE_NAME = "pocketly-v4";
+const CACHE_NAME = "pocketly-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./tailwind.css",
   "./styles.css",
-  "./core.js",
+  "./finance.js",
+  "./tools.js",
+  "./assistant.js",
   "./app.js",
   "./manifest.json",
   "./icon.svg",
