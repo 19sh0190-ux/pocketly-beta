@@ -496,24 +496,35 @@
 
   /* ----------------------------- main render ---------------------------- */
 
-  function render(root, api) {
+  function render(root, api, options) {
     activeApi = api;
+    const embedded = Boolean(options && options.embedded);
     const decideState = api.getDecide();
     const decide = window.PocketlyDecide;
     const activeTool = decideState.activeTool;
     const meta = decide.TOOL_BY_KEY[activeTool];
 
     root.textContent = "";
-    root.appendChild(el("div", { class: "page-intro" },
-      el("div", {},
-        el("h2", { text: "Money decisions, made clear" }),
-        el("p", { text: "13 calculators for real shopping decisions: compare true prices, decode offers, and check the cost against your budget and time. Everything runs on this device — no payments, no checkout." })
-      ),
-      el("div", { class: "row wrap" },
-        el("button", { type: "button", class: "ghost-btn", dataset: { decideToggleDocs: "1" }, "aria-expanded": String(ui.docsOpen), text: ui.docsOpen ? "Hide documentation" : "Documentation" }),
-        el("button", { type: "button", class: "ghost-btn", dataset: { decideReset: "1" }, text: "Reset Decide data" })
-      )
-    ));
+    if (!embedded) {
+      root.appendChild(el("div", { class: "page-intro" },
+        el("div", {},
+          el("h2", { text: "Money decisions, made clear" }),
+          el("p", { text: "13 calculators for real shopping decisions: compare true prices, decode offers, and check the cost against your budget and time. Everything runs on this device — no payments, no checkout." })
+        ),
+        el("div", { class: "row wrap" },
+          el("button", { type: "button", class: "ghost-btn", dataset: { decideToggleDocs: "1" }, "aria-expanded": String(ui.docsOpen), text: ui.docsOpen ? "Hide documentation" : "Documentation" }),
+          el("button", { type: "button", class: "ghost-btn", dataset: { decideReset: "1" }, text: "Reset Decide data" })
+        )
+      ));
+    } else {
+      root.appendChild(el("div", { class: "decide-toolbar" },
+        el("span", { class: "small muted", text: "13 calculators for real shopping decisions. Everything runs on this device — no payments, no checkout." }),
+        el("div", { class: "row wrap" },
+          el("button", { type: "button", class: "ghost-btn", dataset: { decideToggleDocs: "1" }, "aria-expanded": String(ui.docsOpen), text: ui.docsOpen ? "Hide documentation" : "Documentation" }),
+          el("button", { type: "button", class: "ghost-btn", dataset: { decideReset: "1" }, text: "Reset decision data" })
+        )
+      ));
+    }
 
     root.appendChild(livePricesCard());
 

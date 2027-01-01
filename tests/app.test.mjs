@@ -112,8 +112,12 @@ test("navigation switches views, updates titles and hides other sections", async
   assert.equal(window.location.hash, "#activity");
 
   click(window, document.querySelector(".side-nav [data-nav='tools']"));
-  assert.equal(document.querySelector("#pageTitle").textContent, "Tools & Planning");
+  assert.equal(document.querySelector("#pageTitle").textContent, "Tools");
   assert.equal(document.querySelector("#view-tools").hidden, false);
+  // Tools and Decide are merged into one section: no separate Decide nav entry.
+  assert.equal(document.querySelector(".side-nav [data-nav='decide']"), null);
+  assert.equal(document.querySelector("#view-decide"), null);
+  assert.equal(document.querySelectorAll(".tool-family-tab").length, 2);
 
   click(window, document.querySelector(".side-nav [data-nav='accounts']"));
   assert.equal(document.querySelector("#pageTitle").textContent, "Accounts & Security");
@@ -562,13 +566,16 @@ test("refresh path reloads stored finance data rather than seeding over it", asy
   assert.deepEqual(reloaded.errors, []);
 });
 
-test("Decide view lists all 13 tools, recalculates from inputs, and persists notes", async () => {
+test("Tools view includes the merged Decide family with all 13 tools, recalculates from inputs, and persists notes", async () => {
   const app = await createApp();
   const { document, window, errors } = app;
-  click(window, document.querySelector(".side-nav [data-nav='decide']"));
-  assert.equal(document.querySelector("#pageTitle").textContent, "Decide");
-  assert.equal(document.querySelector("#view-decide").hidden, false);
+  click(window, document.querySelector(".side-nav [data-nav='tools']"));
+  click(window, document.querySelector(".tool-family-tab[data-family='decide']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Tools");
+  assert.equal(document.querySelector("#view-tools").hidden, false);
   assert.equal(document.querySelector("#view-home").hidden, true);
+  assert.equal(document.querySelector(".tool-family-tab[data-family='decide']").getAttribute("aria-selected"), "true");
+  assert.equal(document.querySelector(".tool-family-tab[data-family='planning']").getAttribute("aria-selected"), "false");
 
   const tabs = Array.from(document.querySelectorAll("[data-decide-tool]"));
   assert.equal(tabs.length, 13);
@@ -622,7 +629,8 @@ test("Decide view lists all 13 tools, recalculates from inputs, and persists not
 test("Decide sample scenarios, report snapshots, print, docs and reset work", async () => {
   const app = await createApp();
   const { document, window, errors } = app;
-  click(window, document.querySelector(".side-nav [data-nav='decide']"));
+  click(window, document.querySelector(".side-nav [data-nav='tools']"));
+  click(window, document.querySelector(".tool-family-tab[data-family='decide']"));
   const select = document.querySelector("#decideScenarioSelect");
   assert.equal(select.options.length, 14, "placeholder + one-click scenario for each of the 13 tools");
 
@@ -663,7 +671,8 @@ test("Decide sample scenarios, report snapshots, print, docs and reset work", as
 test("Decide live prices show a status badge, last updated time, and refresh from live feeds or fall back", async () => {
   // No fetch in jsdom: the badge is honestly Cached / Fallback with a timestamp.
   const offline = await createApp();
-  click(offline.window, offline.document.querySelector(".side-nav [data-nav='decide']"));
+  click(offline.window, offline.document.querySelector(".side-nav [data-nav='tools']"));
+  click(offline.window, offline.document.querySelector(".tool-family-tab[data-family='decide']"));
   assert.equal(offline.document.querySelector("[data-price-badge]").textContent, "Cached / Fallback");
   assert.match(offline.document.querySelector(".decide-live").textContent, /Last updated/i);
   assert.match(offline.document.querySelector(".decide-live").textContent, /Built-in fallback/);
@@ -689,7 +698,8 @@ test("Decide live prices show a status badge, last updated time, and refresh fro
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(calls.some((url) => url.includes("open.er-api.com")));
   assert.ok(calls.some((url) => url.includes("api.coingecko.com")));
-  click(live.window, live.document.querySelector(".side-nav [data-nav='decide']"));
+  click(live.window, live.document.querySelector(".side-nav [data-nav='tools']"));
+  click(live.window, live.document.querySelector(".tool-family-tab[data-family='decide']"));
   assert.equal(live.document.querySelector("[data-price-badge]").textContent, "Live");
   const liveCard = live.document.querySelector(".decide-live").textContent;
   assert.match(liveCard, /ExchangeRate-API/);
@@ -746,7 +756,8 @@ test("Ask AI explains Decide results and proposes note, scenario and report chan
   assert.equal(window.PocketlyApp.getState().data.decide.reportEntries.length, 0);
 
   // Opening Decide shows the confirmed inputs and saved note.
-  click(window, document.querySelector(".side-nav [data-nav='decide']"));
+  click(window, document.querySelector(".side-nav [data-nav='tools']"));
+  click(window, document.querySelector(".tool-family-tab[data-family='decide']"));
   assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").getAttribute("data-decide-tool"), "repair");
   assert.match(document.querySelector("#decideResult .result-hero").textContent, /REPAIR IT/);
   assert.deepEqual(errors, []);

@@ -108,7 +108,7 @@ Ask: **"Move the Toit payment to Entertainment"**
 
 ### 11. Decide mode and live prices
 
-Open **Decide** in the sidebar (or bottom nav). Each tool has a one-click **Sample scenario**; loading one is a normal state change and can be undone.
+Open **Tools**, then choose the **Money decisions** family (the nav no longer has a separate Decide item; `#decide` and assistant chips open the same family).  Each tool has a one-click **Sample scenario**; loading one is a normal state change and can be undone.
 
 - **Repair vs. replace** — load `repair-laptop` (repair ₹4,500, replacement ₹18,000, 2 years old, expected 4 years): repair ratio `4500 ÷ 18000 = 25.0%` (under 50%) and remaining life `(4 − 2) ÷ 4 = 50.0%` (over 25%) → **REPAIR IT**.
 - **Split cart** — load `split-bank-offer` (your cart ₹3,200, friend's ₹2,100, bank offer ₹750 off at a ₹5,000 minimum, ₹79 shipping, proportional split): combined cart ₹5,300 unlocks the offer; combined cart is below the ₹6,000 free-shipping threshold, so ₹79 shipping is pooled and split proportionally. Your discount share `750 × 3200 ÷ 5300 = ₹452.83`, friend's `₹297.17`; shipping shares `₹47.70` / `₹31.30`; you pay `3200 − 452.83 + 47.70 = ₹2,794.87`, friend pays `₹1,834.13`.
@@ -121,17 +121,17 @@ Open **Decide** in the sidebar (or bottom nav). Each tool has a one-click **Samp
 ## Manual smoke checklist
 
 1. Open the app over `http://localhost` (not `file://`) and confirm Home shows ₹1,35,210 net available and the freshness chip.
-2. Navigate all six sections via sidebar and, on a narrow window, the bottom nav.
+2. Navigate all five sections via sidebar and, on a narrow window, the bottom nav.
 3. In Activity & Budgets, search "swiggy", filter by category, change a category inline and undo from the toast.
 4. Adjust a budget from the Budgets tab, then undo from the toast.
 5. Ask a question from the top-bar drawer; confirm chips, charts/tables and the “Verified with 1 tool” trace render.
 6. Make a change through the assistant; confirm, undo and reload to check persistence.
 7. Toggle dark mode, reload, and reset demo data from Accounts & Security.
-8. In Decide, step through all 13 tools and their sample scenarios; check rule notes and Decision notes render.
+8. In Tools -> Money decisions, step through all 13 tools and their sample scenarios; check rule notes and Decision notes render.
 9. Refresh Live Prices online (expect **Live**), then offline (expect **Cached / Fallback** and the last-updated timestamp).
-10. Save a decision note and a report snapshot, reload to confirm persistence, print the report, then reset Decide data and undo.
+10. Save a decision note and a report snapshot, reload to confirm persistence, print the report, then reset decision data and undo.
 11. Ask the assistant to explain a Decide result and to draft a note, load a scenario and add a report snapshot; confirm each card and undo one.
-12. Disable network after first load and reload to verify the service worker serves the new cache (`pocketly-v10`).
+12. Disable network after first load and reload to verify the service worker serves the new cache (`pocketly-v11`). Assets are cache-busted with `?v=11`, so a normal refresh after a deploy picks up new CSS/JS instead of the stale copy.
 12b. Open **Settings**: profile fields use the same 44px gold-bordered inputs in light and dark; the two Appearance theme cards show a colour swatch, title, description and a gold check on the active theme; Saved profile shows a gold avatar badge and aligned label/value rows (no stray indentation). On phones the theme cards and profile fields stack in one column.
 13. Visual polish (v9): check that every text box (Activity search/filters, Tools and Decide forms, Accounts -> AI answers, profile fields, chat composer) has a 44px rounded gold-bordered style, a gold focus ring and no number spinners; selects show a gold chevron in both themes.
 14. Check the effects: move the pointer over a card to see the gold spotlight follow it; hover a primary button for the shimmer sweep; click buttons for the ripple; switch views for the blur-fade; on a phone-width window the bottom nav floats as a glass dock; scrolling shows the thin gold progress bar at the top. All motion is disabled under `prefers-reduced-motion`.

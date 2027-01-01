@@ -1,18 +1,19 @@
-const CACHE_NAME = "pocketly-v10";
+const CACHE_NAME = "pocketly-v11";
+const V = "?v=11";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./finance.js",
-  "./core.js",
-  "./prices.js",
-  "./ai-config.js",
-  "./llm.js",
-  "./decide.js",
-  "./tools.js",
-  "./assistant.js",
-  "./decide-ui.js",
-  "./app.js",
+  `./styles.css${V}`,
+  `./finance.js${V}`,
+  `./core.js${V}`,
+  `./prices.js${V}`,
+  `./ai-config.js${V}`,
+  `./llm.js${V}`,
+  `./decide.js${V}`,
+  `./tools.js${V}`,
+  `./assistant.js${V}`,
+  `./decide-ui.js${V}`,
+  `./app.js${V}`,
   "./manifest.json",
   "./icon.svg",
   "./fonts/inter-latin-variable.woff2",
@@ -34,7 +35,7 @@ self.addEventListener("fetch", (event) => {
   if (!sameOrigin && requestUrl.protocol !== "https:") return;
 
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).then((response) => {
+    event.respondWith(fetch(event.request, { cache: "no-store" }).then((response) => {
       const copy = response.clone();
       caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
       return response;
@@ -43,7 +44,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (sameOrigin) {
-    event.respondWith(fetch(event.request).then((response) => {
+    event.respondWith(fetch(event.request, { cache: "no-store" }).then((response) => {
       if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(event.request, response.clone()));
       return response;
     }).catch(async () => {
@@ -64,7 +65,6 @@ self.addEventListener("fetch", (event) => {
       }
       return response;
     } catch (error) {
-      if (sameOrigin) return caches.match(event.request);
       throw error;
     }
   }));

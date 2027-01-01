@@ -21,12 +21,11 @@
 
   const doc = document;
   const THEME_KEY = "pocketly.theme.v2";
-  const VIEWS = ["home", "activity", "tools", "decide", "assistant", "accounts", "settings"];
+  const VIEWS = ["home", "activity", "tools", "assistant", "accounts", "settings"];
   const PAGE_META = {
     home: { title: "Home", subtitle: "Your money at a glance" },
     activity: { title: "Activity & Budgets", subtitle: "Every transaction, every limit" },
-    tools: { title: "Tools & Planning", subtitle: "Deterministic calculators for real decisions" },
-    decide: { title: "Decide", subtitle: "13 money-decision tools with live reference prices" },
+    tools: { title: "Tools", subtitle: "Plan, compare and decide · 17 deterministic calculators" },
     assistant: { title: "Assistant", subtitle: "Answers from tested tools — never guessed" },
     accounts: { title: "Accounts & Security", subtitle: "Sources, permissions and your data" },
     settings: { title: "Settings", subtitle: "Your profile, appearance and preferences" }
@@ -90,6 +89,7 @@
     txSearch: "",
     txCategory: "all",
     txType: "all",
+    toolFamily: "planning",
     tool: "savings",
     toolInputs: {
       savings: { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: "" },
@@ -1301,10 +1301,36 @@
 
     root.appendChild(el("div", { class: "page-intro" },
       el("div", {},
-        el("h2", { text: "Plan with numbers you can check" }),
-        el("p", { text: "Every result comes from a deterministic calculator over your current data. Inputs are prefilled from your accounts and activity; change them freely." })
+        el("h2", { text: "Plan, compare and decide" }),
+        el("p", { text: "One home for every calculator. Plan with your own numbers, or check a real shopping decision — every result is deterministic and stays on this device." })
       )
     ));
+
+    const families = el("div", { class: "tool-families", role: "tablist", "aria-label": "Tool families" });
+    [
+      { key: "planning", icon: "tools", count: "4", title: "Planning calculators", desc: "Savings goal, debt payoff, recurring bills and what-if scenarios." },
+      { key: "decide", icon: "decide", count: "13", title: "Money decisions", desc: "True unit prices, offers, tricks, EMI, subscriptions and value checks." }
+    ].forEach((family) => {
+      const active = state.toolFamily === family.key;
+      families.appendChild(el("button", {
+        type: "button", class: `tool-family-tab${active ? " is-active" : ""}`, role: "tab", "aria-selected": String(active),
+        dataset: { action: "tool-family", family: family.key }
+      },
+        el("span", { class: "tool-family-icon", "aria-hidden": "true" }, iconEl(family.icon)),
+        el("span", { class: "tool-family-text" },
+          el("strong", {}, el("span", { text: family.title }), el("span", { class: "tool-family-count", text: `${family.count} tools` })),
+          el("span", { class: "small muted", text: family.desc })
+        )
+      ));
+    });
+    root.appendChild(families);
+
+    if (state.toolFamily === "decide") {
+      const decideRoot = el("div", { class: "decide-embedded" });
+      root.appendChild(decideRoot);
+      renderDecideInto(decideRoot);
+      return;
+    }
 
     const tabs = el("div", { class: "tool-tabs", role: "group", "aria-label": "Planning tools" });
     [["savings", "Savings goal planner"], ["debt", "Debt payoff simulator"], ["recurring", "Recurring bill tracker"], ["whatif", "What-if scenario modeler"]].forEach(([key, label]) => {
@@ -1582,6 +1608,7 @@
   }
 
   function navigate(view) {
+    if (view === "decide") { view = "tools"; state.toolFamily = "decide"; }
     if (!VIEWS.includes(view)) return;
     state.view = view;
     if (state.drawerOpen) {
@@ -1750,7 +1777,7 @@
     return request.then((result) => {
       pricesRefreshing = false;
       state.prices = result.state;
-      if (state.view === "decide" && decideUI) renderDecide();
+      if (state.view === "tools" && state.toolFamily === "decide" && decideUI) renderTools();
       if (opts.announce) {
         if (result.fetchedLive) showToast(`Live prices updated · ${result.state.source}`);
         else showToast(`Live prices unavailable — showing ${result.state.label.toLowerCase()} reference values.`);
@@ -1774,12 +1801,11 @@
     refreshPrices({ announce: false });
   }
 
-  function renderDecide() {
-    const root = $("#decideContent");
+  function renderDecideInto(root) {
     if (!root) return;
     if (!decide || !decideUI) {
       root.textContent = "";
-      root.appendChild(el("div", { class: "empty-state" }, el("strong", { text: "Decide mode isn't loaded" }), el("p", { text: "The Decide scripts are missing from this build." })));
+      root.appendChild(el("div", { class: "empty-state" }, el("strong", { text: "Money decision tools aren't loaded" }), el("p", { text: "The decision-tool scripts are missing from this build." })));
       return;
     }
     if (!state.data.decide) decide.ensureState(state.data, todayOf());
@@ -1789,7 +1815,7 @@
       getToday: () => todayOf(),
       getNow: () => now().getTime(),
       updateDecide: (fn, options) => updateDecide(fn, options),
-      rerender: () => renderDecide(),
+      rerender: () => renderTools(),
       resetDecide: () => resetDecideData(),
       loadScenario: (key) => loadDecideScenario(key),
       refreshPrices: () => refreshPrices({ announce: true }),
@@ -1797,8 +1823,15 @@
       toast: (message) => showToast(message),
       ask: (text) => handlePrompt(text)
     };
-    decideUI.render(root, api);
+    decideUI.render(root, api, { embedded: true });
     decideUI.bind(root);
+  }
+
+  /** Legacy alias: opens the merged Tools view on the Money decisions family. */
+  function renderDecide() {
+    state.toolFamily = "decide";
+    const root = $("#toolsContent");
+    if (root) renderTools();
   }
 
   function updateDecide(fn, options) {
@@ -2427,6 +2460,7 @@
     state.txSearch = "";
     state.txCategory = "all";
     state.txType = "all";
+    state.toolFamily = "planning";
     state.tool = "savings";
     state.toolInputs = {
       savings: { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: "" },
@@ -2606,7 +2640,8 @@
     if (action === "open-budgets") { state.activityTab = "budgets"; navigate("activity"); return; }
     if (action === "navigate") { navigate(actionEl.dataset.view || "home"); return; }
     if (action === "activity-tab") { state.activityTab = actionEl.dataset.tab === "budgets" ? "budgets" : "transactions"; renderActivity(); return; }
-    if (action === "tool-tab") { state.tool = actionEl.dataset.tool || "savings"; renderTools(); return; }
+    if (action === "tool-family") { state.toolFamily = actionEl.dataset.family === "decide" ? "decide" : "planning"; renderTools(); return; }
+    if (action === "tool-tab") { state.toolFamily = "planning"; state.tool = actionEl.dataset.tool || "savings"; renderTools(); return; }
     if (action === "tool-reset") {
       const key = actionEl.dataset.tool;
       if (key === "savings") state.toolInputs.savings = { target: 500000, current: 0, monthly: 15000, annualReturnPct: 6.5, targetDate: finance.addMonths(todayOf(), 24) };
@@ -2778,6 +2813,12 @@
     bindVisualEffects();
     window.addEventListener("hashchange", () => {
       const hash = window.location.hash.replace(/^#/, "");
+      if (hash === "decide") {
+        state.toolFamily = "decide";
+        if (state.view !== "tools") { state.view = "tools"; render(); }
+        else renderTools();
+        return;
+      }
       if (VIEWS.includes(hash) && hash !== state.view) {
         state.view = hash;
         render();
@@ -2792,7 +2833,6 @@
     if (state.view === "home") renderHome();
     else if (state.view === "activity") renderActivity();
     else if (state.view === "tools") renderTools();
-    else if (state.view === "decide") renderDecide();
     else if (state.view === "assistant") renderAssistant();
     else if (state.view === "accounts") renderAccounts();
     else if (state.view === "settings") renderSettings();
@@ -2817,7 +2857,8 @@
     }
     finance.saveState(window.localStorage, state.data);
     const hash = window.location.hash.replace(/^#/, "");
-    if (VIEWS.includes(hash)) state.view = hash;
+    if (hash === "decide") { state.view = "tools"; state.toolFamily = "decide"; }
+    else if (VIEWS.includes(hash)) state.view = hash;
     bindEvents();
     render();
     scrollChatToEnd();

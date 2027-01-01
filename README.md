@@ -26,27 +26,26 @@
 
 Pocketly is a **free, installable browser app** that shows where your money is, what is safe to spend, and what a decision would do to your future balance. It has no backend, no account and no analytics: the demo data, your edits and the conversation all live in this browser's local storage.
 
-The app is organised into six areas:
+The app is organised into five areas:
 
 | Area | What it answers |
 | --- | --- |
 | **Home** | Net available balance, safe to spend, safe to save, spending vs. budgets, goals, upcoming bills and alerts that need a look |
 | **Activity & Budgets** | Every posted transaction with search and filters, inline category changes, and monthly budget cards with an adjust dialog |
-| **Tools & Planning** | Savings goal planner, debt payoff simulator, recurring bill tracker and what-if scenario modeler |
-| **Decide** | 13 deterministic money-decision tools, a one-click sample scenario for each, live reference prices with status badge and last-updated time, decision notes, a printable report and documentation |
+| **Tools** | One merged workspace with two families: **Planning calculators** (savings goal, debt payoff, recurring bills, what-if) and **Money decisions** (13 deterministic decision tools, a one-click sample scenario for each, live reference prices with status badge and last-updated time, decision notes, a printable report and documentation) |
 | **Assistant** | Ask about spending, bills, goals, Decide results, live prices or changes in plain language; answers render metrics, charts, tables and confirmation cards |
 | **Accounts & Security** | Connected sources, sync, automation rules, per-scope assistant permissions, JSON export, reset and theme |
 
-## Decide mode
+## Decide tools
 
-Decide is a simulation and learning area: it has **no payments, checkout, bank connections or tracking**. Everything runs on this device.
+The Money decisions family inside **Tools** (also reachable from the `#decide` link and assistant chips) is a simulation and learning area: it has **no payments, checkout, bank connections or tracking**. Everything runs on this device.
 
 The 13 tools are: true unit price (with price-history comparison and freshness grade), offer decoder (BOGO, capped cashback, inflated "was" price), trick scanner (6 tactics + pause score), need vs. want (cost per use, 24-hour pause, 8% opportunity cost), shrinkflation detector, EMI/BNPL decoder, subscription check (1/5-year drain + forgone growth), smart cart, work-time cost, cost per use, bundle vs. single, split cart, and repair vs. replace.
 
 - **Live Prices.** `prices.js` fetches free, key-less public reference rates: FX (USD/INR/EUR/GBP) from the ExchangeRate-API open endpoint and BTC/ETH reference prices from CoinGecko. Each card shows a **Live** or **Cached / Fallback** badge, the source and a "Last updated" time. A manual **Refresh prices** button re-fetches; the last good snapshot is cached for 15 minutes in `localStorage` (`pocketly.prices.v1`), and if both feeds fail (or the browser is offline) the app shows a built-in fallback snapshot with that status clearly labelled. These are reference market rates, not product prices or a quote for a trade.
 - **Rule notes.** Every tool shows a "How this is calculated" note and "Decision notes" beneath its result.
 - **Sample scenarios.** A one-click scenario for each of the 13 tools; loading one can be undone from the toast and through the assistant.
-- **Persistence.** Inputs, notes, report entries and the active tool are saved in the same local state as the rest of Pocketly. **Reset Decide data** clears them with an Undo toast.
+- **Persistence.** Inputs, notes, report entries and the active tool are saved in the same local state as the rest of Pocketly. **Reset decision data** clears them with an Undo toast.
 - **Report.** Add a snapshot of any tool to the report, then **Print / PDF report** prints only a clean summary.
 - **Documentation.** An in-app panel covers getting started, rules, formulas, assumptions, "What these estimates cannot know", a glossary and Live Prices limits.
 - **Ask AI.** The assistant explains any of the 13 results, reports live-price status, and proposes changes to notes, scenarios and report entries through the same Before → After confirmation cards and Undo as the rest of the app. It never does arithmetic itself: every number comes from `decide.js`/`core.js` pure functions.
