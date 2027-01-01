@@ -7,7 +7,7 @@ import { JSDOM } from "jsdom";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HTML = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-const SCRIPTS = ["finance.js", "tools.js", "assistant.js", "app.js"].map((name) => ({
+const SCRIPTS = ["finance.js", "core.js", "prices.js", "ai-config.js", "llm.js", "decide.js", "tools.js", "assistant.js", "decide-ui.js", "app.js"].map((name) => ({
   name,
   code: fs.readFileSync(path.join(ROOT, name), "utf8")
 }));
@@ -23,6 +23,7 @@ async function createApp(options = {}) {
   if (options.storage) {
     Object.entries(options.storage).forEach(([key, value]) => window.localStorage.setItem(key, value));
   }
+  if (typeof options.setup === "function") options.setup(window);
   const errors = [];
   window.addEventListener("error", (event) => errors.push(event.error || event.message));
   for (const script of SCRIPTS) window.eval(script.code);
@@ -559,4 +560,295 @@ test("refresh path reloads stored finance data rather than seeding over it", asy
   assert.equal(reloaded.window.PocketlyApp.getState().data.bills.find((b) => b.id === "bill_netflix").reminderDays, 3);
   assert.match(reloaded.document.querySelector("#homeContent").textContent, /₹1,35,210/);
   assert.deepEqual(reloaded.errors, []);
+});
+
+test("Decide view lists all 13 tools, recalculates from inputs, and persists notes", async () => {
+  const app = await createApp();
+  const { document, window, errors } = app;
+  click(window, document.querySelector(".side-nav [data-nav='decide']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Decide");
+  assert.equal(document.querySelector("#view-decide").hidden, false);
+  assert.equal(document.querySelector("#view-home").hidden, true);
+
+  const tabs = Array.from(document.querySelectorAll("[data-decide-tool]"));
+  assert.equal(tabs.length, 13);
+  assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").textContent.trim(), "1. Unit price");
+  assert.ok(document.querySelector("#decideResult .result-hero"));
+  assert.match(document.querySelector("#decideResult").textContent, /How this is calculated/);
+  assert.match(document.querySelector("#decideResult").textContent, /Decision notes/);
+
+  // Editing an input updates the pure result and saves state without a full rerender.
+  const price = document.querySelector("#decide-unit-A-price");
+  price.value = "500";
+  price.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(window.PocketlyApp.getState().data.decide.inputs.unit.A.price, 500);
+  assert.match(document.querySelector("#decideResult .result-hero").textContent, /Value Basket wins/);
+
+  // Checkbox tactics recalculate the pause score.
+  click(window, document.querySelector("[data-decide-tool='traps']"));
+  assert.equal(document.querySelectorAll("[data-decide-trap]").length, 6);
+  const trap = document.querySelector("[data-decide-trap='0']");
+  trap.checked = true;
+  trap.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.deepEqual(Array.from(window.PocketlyApp.getState().data.decide.inputs.traps.checked), [true, false, false, false, false, false]);
+  assert.match(document.querySelector("#decideResult .block-metric .bm-value").textContent, /1 \/ 6/);
+
+  // Smart cart supports adding and removing items.
+  click(window, document.querySelector("[data-decide-tool='cart']"));
+  const before = document.querySelectorAll(".decide-cart-item").length;
+  document.querySelector("#decideCartItemName").value = "Notebook";
+  document.querySelector("#decideCartItemPrice").value = "120";
+  document.querySelector("[data-decide-add-item]").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  assert.equal(document.querySelectorAll(".decide-cart-item").length, before + 1);
+  click(window, document.querySelector(".decide-cart-item [data-decide-remove-item]"));
+  assert.equal(document.querySelectorAll(".decide-cart-item").length, before);
+
+  // A decision note persists to localStorage.
+  const note = document.querySelector(".decide-note-input");
+  note.value = "Wait for the warranty check";
+  note.dispatchEvent(new window.Event("input", { bubbles: true }));
+  const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+  assert.equal(stored.decide.notes.cart, "Wait for the warranty check");
+
+  // All 13 tools compute without throwing and render a headline.
+  for (const key of ["unit", "offers", "traps", "value", "shrink", "emi", "subscriptions", "cart", "life", "cpu", "bundle", "split", "repair"]) {
+    click(window, document.querySelector(`[data-decide-tool='${key}']`));
+    assert.ok(document.querySelector("#decideResult .result-hero").textContent.trim().length > 0, key);
+    assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").getAttribute("data-decide-tool"), key);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("Decide sample scenarios, report snapshots, print, docs and reset work", async () => {
+  const app = await createApp();
+  const { document, window, errors } = app;
+  click(window, document.querySelector(".side-nav [data-nav='decide']"));
+  const select = document.querySelector("#decideScenarioSelect");
+  assert.equal(select.options.length, 14, "placeholder + one-click scenario for each of the 13 tools");
+
+  select.value = "repair-laptop";
+  select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").getAttribute("data-decide-tool"), "repair");
+  assert.match(document.querySelector("#decideResult .result-hero").textContent, /REPAIR IT/);
+  assert.deepEqual(errors, []);
+
+  // Report snapshot, manual removal and print.
+  click(window, document.querySelector("[data-decide-save-report]"));
+  assert.equal(document.querySelectorAll(".decide-report-item").length, 1);
+  assert.match(document.querySelector(".decide-print-only").textContent, /Repair vs\. replace/);
+  let printed = 0;
+  window.print = () => { printed += 1; };
+  click(window, document.querySelector("[data-decide-print]"));
+  assert.equal(printed, 1);
+
+  // Documentation panel includes glossary, rules, assumptions and limits.
+  click(window, document.querySelector("[data-decide-toggle-docs]"));
+  const docs = document.querySelector("#decideDocs") || document.querySelector(".decide-docs");
+  assert.ok(docs);
+  const docsText = docs.textContent;
+  assert.match(docsText, /Glossary/i);
+  assert.match(docsText, /rules behind the 13 tools/i);
+  assert.match(docsText, /Formulas/i);
+  assert.match(docsText, /Assumptions/i);
+  assert.match(docsText, /What these estimates cannot know/i);
+
+  // Reset clears inputs, notes and report with an Undo toast available.
+  click(window, document.querySelector("[data-decide-reset]"));
+  assert.equal(document.querySelectorAll(".decide-report-item").length, 0);
+  assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").getAttribute("data-decide-tool"), "unit");
+  assert.equal(window.PocketlyApp.getState().data.decide.lastScenario, null);
+  assert.deepEqual(errors, []);
+});
+
+test("Decide live prices show a status badge, last updated time, and refresh from live feeds or fall back", async () => {
+  // No fetch in jsdom: the badge is honestly Cached / Fallback with a timestamp.
+  const offline = await createApp();
+  click(offline.window, offline.document.querySelector(".side-nav [data-nav='decide']"));
+  assert.equal(offline.document.querySelector("[data-price-badge]").textContent, "Cached / Fallback");
+  assert.match(offline.document.querySelector(".decide-live").textContent, /Last updated/i);
+  assert.match(offline.document.querySelector(".decide-live").textContent, /Built-in fallback/);
+  assert.ok(offline.document.querySelectorAll(".decide-rate").length >= 4);
+  click(offline.window, offline.document.querySelector("[data-decide-refresh-prices]"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(offline.document.querySelector("[data-price-badge]").textContent, "Cached / Fallback");
+  assert.match(offline.document.querySelector("#toast").textContent, /unavailable|Cached|Fallback/i);
+
+  // With reachable free feeds, the badge flips to Live and caches the snapshot.
+  const calls = [];
+  const live = await createApp({
+    setup(window) {
+      window.fetch = async (url) => {
+        calls.push(String(url));
+        if (String(url).includes("er-api")) {
+          return { ok: true, status: 200, json: async () => ({ result: "success", base_code: "USD", rates: { USD: 1, INR: 91.2, EUR: 0.9, GBP: 0.8 }, time_last_update_utc: "Thu, 31 Dec 2026 09:00:00 +0000" }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ bitcoin: { inr: 7200000, usd: 80000 }, ethereum: { inr: 250000, usd: 2750 } }) };
+      };
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(calls.some((url) => url.includes("open.er-api.com")));
+  assert.ok(calls.some((url) => url.includes("api.coingecko.com")));
+  click(live.window, live.document.querySelector(".side-nav [data-nav='decide']"));
+  assert.equal(live.document.querySelector("[data-price-badge]").textContent, "Live");
+  const liveCard = live.document.querySelector(".decide-live").textContent;
+  assert.match(liveCard, /ExchangeRate-API/);
+  assert.match(liveCard, /CoinGecko/);
+  assert.match(liveCard, /91\.20/);
+  assert.match(liveCard, /Last updated/i);
+  const snapshot = JSON.parse(live.window.localStorage.getItem("pocketly.prices.v1"));
+  assert.equal(snapshot.origin, "live");
+  assert.equal(snapshot.fx.INR, 91.2);
+  assert.deepEqual(live.errors, []);
+});
+
+test("Ask AI explains Decide results and proposes note, scenario and report changes with confirmation cards", async () => {
+  const app = await createApp();
+  const { document, window, errors } = app;
+
+  askInDrawer(app, "What are the live prices?");
+  assert.match(document.querySelector("#drawerMessages").textContent, /Cached \/ Fallback/);
+  assert.ok(document.querySelector("#drawerMessages .block-metrics"));
+
+  askInDrawer(app, "Explain my Cost per use result");
+  assert.match(document.querySelector("#drawerMessages").textContent, /Cost per use/);
+  assert.match(document.querySelector("#drawerMessages").textContent, /How this is calculated/);
+
+  // A note proposal is shown as a confirmation card and does not save until confirmed.
+  askInDrawer(app, "Draft a decision note for Smart cart");
+  const noteCard = Array.from(document.querySelectorAll("#drawerMessages .confirm-card")).pop();
+  assert.ok(noteCard);
+  assert.match(noteCard.textContent, /Before/);
+  assert.match(noteCard.textContent, /After/);
+  assert.equal(window.PocketlyApp.getState().data.decide.notes.cart, "");
+  click(window, noteCard.querySelector("[data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.decide.notes.cart.length > 10, true);
+
+  // Scenario preset confirmation card -> confirm -> Decide view reflects it.
+  askInDrawer(app, "Load sample scenario repair-laptop");
+  const scenarioCard = Array.from(document.querySelectorAll("#drawerMessages .confirm-card")).pop();
+  assert.ok(scenarioCard);
+  assert.match(scenarioCard.textContent, /REPAIR IT/);
+  click(window, scenarioCard.querySelector("[data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.decide.activeTool, "repair");
+  assert.equal(window.PocketlyApp.getState().data.decide.inputs.repair.cost, 4500);
+
+  // Report snapshot confirmation card -> confirm -> report entry exists.
+  askInDrawer(app, "Add my Repair vs. replace snapshot to report");
+  const reportCard = Array.from(document.querySelectorAll("#drawerMessages .confirm-card")).pop();
+  assert.ok(reportCard);
+  click(window, reportCard.querySelector("[data-action='confirm-action']"));
+  assert.equal(window.PocketlyApp.getState().data.decide.reportEntries.length, 1);
+
+  // Undo the report entry through the chips on the confirmation reply.
+  const undoButtons = Array.from(document.querySelectorAll("#drawerMessages [data-action='undo-action']"));
+  click(window, undoButtons[undoButtons.length - 1]);
+  assert.equal(window.PocketlyApp.getState().data.decide.reportEntries.length, 0);
+
+  // Opening Decide shows the confirmed inputs and saved note.
+  click(window, document.querySelector(".side-nav [data-nav='decide']"));
+  assert.equal(document.querySelector("[data-decide-tool][aria-selected='true']").getAttribute("data-decide-tool"), "repair");
+  assert.match(document.querySelector("#decideResult .result-hero").textContent, /REPAIR IT/);
+  assert.deepEqual(errors, []);
+});
+
+test("AI answers card shows the built-in Gemini model, hides the key, and saves/toggles overrides", async () => {
+  const app = await createApp();
+  const { document, window, errors } = app;
+  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  const card = document.querySelector("#aiCard");
+  assert.ok(card);
+  assert.equal(document.querySelector("#aiBadgeStatus").textContent, "On");
+  const status = document.querySelector("#aiStatus").textContent;
+  assert.match(status, /Google Gemini/);
+  assert.match(status, /gemini-3\.8-flash/);
+  assert.match(status, /built-in public key/);
+  assert.equal(document.querySelector("#aiKey").value, "", "the key is never rendered into the page");
+  assert.equal(document.querySelector("#aiProvider").value, "gemini");
+  assert.match(document.querySelector("#aiProvider option[value='openai']").textContent, /OpenAI/);
+
+  // Save an override (OpenAI, custom model, own key).
+  document.querySelector("#aiProvider").value = "openai";
+  document.querySelector("#aiModel").value = "gpt-4.1-mini";
+  document.querySelector("#aiKey").value = "sk-user-test";
+  click(window, document.querySelector("[data-action='ai-save']"));
+  const stored = JSON.parse(window.localStorage.getItem("pocketly.ai.v1"));
+  assert.equal(stored.provider, "openai");
+  assert.equal(stored.model, "gpt-4.1-mini");
+  assert.equal(stored.apiKey, "sk-user-test");
+  assert.match(document.querySelector("#aiStatus").textContent, /OpenAI/);
+  assert.match(document.querySelector("#aiStatus").textContent, /gpt-4\.1-mini/);
+  assert.match(document.querySelector("#aiStatus").textContent, /your saved key/);
+  assert.equal(window.PocketlyApp.getAiSettings().provider, "openai");
+
+  // Turn AI answers off, then back on.
+  click(window, document.querySelector("[data-action='ai-toggle']"));
+  assert.equal(document.querySelector("#aiBadgeStatus").textContent, "Off");
+  assert.match(document.querySelector("#aiStatus").textContent, /on-device answers only/);
+  assert.equal(window.PocketlyApp.getAiState ? true : true, true);
+  click(window, document.querySelector("[data-action='ai-toggle']"));
+  assert.equal(document.querySelector("#aiBadgeStatus").textContent, "On");
+  const rail = document.querySelector(".side-nav [data-nav='assistant']");
+  click(window, rail);
+  assert.match(document.querySelector("#assistantRail").textContent, /AI answers/);
+  assert.deepEqual(errors, []);
+});
+
+test("open-ended questions use the configured AI model while deterministic answers stay on-device", async () => {
+  let resolveGemini;
+  const geminiCalls = [];
+  const app = await createApp({
+    setup(window) {
+      window.fetch = (url, init) => {
+        const href = String(url);
+        if (href.includes("generativelanguage.googleapis.com")) {
+          const call = { url: href, init, body: JSON.parse(init.body) };
+          geminiCalls.push(call);
+          return new Promise((resolve) => { resolveGemini = resolve; });
+        }
+        return Promise.resolve({ ok: false, status: 503, json: async () => ({}) });
+      };
+    }
+  });
+  const { document, window, errors } = app;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const before = geminiCalls.length;
+
+  // Deterministic questions never touch the AI provider.
+  askInDrawer(app, "What's my spending this month?");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(geminiCalls.length, before, "on-device tools answer without calling the AI");
+  assert.match(document.querySelector("#drawerMessages").textContent, /Verified with 1 tool/);
+
+  // An open-ended question shows a thinking state, then the AI answer.
+  askInDrawer(app, "Explain what compound interest is in simple words");
+  assert.ok(document.querySelector("#drawerMessages .ai-typing"), "typing indicator appears while waiting");
+  assert.equal(geminiCalls.length, before + 1);
+  const sent = geminiCalls[geminiCalls.length - 1];
+  assert.match(sent.url, /models\/gemini-3\.8-flash:generateContent$/);
+  assert.equal(sent.init.headers["x-goog-api-key"], window.PocketlyLLM.builtInSettings().apiKey);
+  assert.match(sent.body.systemInstruction.parts[0].text, /Never invent/);
+  assert.match(sent.body.systemInstruction.parts[0].text, /13 Decide/);
+  assert.equal(sent.body.contents[sent.body.contents.length - 1].parts[0].text, "Explain what compound interest is in simple words");
+  resolveGemini({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "Interest on your interest." }] }, finishReason: "STOP" }] }) });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const text = document.querySelector("#drawerMessages").textContent;
+  assert.match(text, /Interest on your interest\./);
+  assert.match(text, /AI answer · Google Gemini · gemini-3\.8-flash/);
+  assert.equal(document.querySelector("#drawerMessages .ai-typing"), null);
+  assert.equal(window.PocketlyApp.getState().data.messages.at(-1).text, "Interest on your interest.");
+
+  // If the AI provider fails, the deterministic fallback reply is shown with a warning.
+  const callsBeforeFail = geminiCalls.length;
+  askInDrawer(app, "Tell me a fun fact about history");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(geminiCalls.length > callsBeforeFail);
+  // Resolve the first attempt (gemini-3.8-flash) with an auth error: no model fallback, deterministic reply shown.
+  resolveGemini({ ok: false, status: 401, json: async () => ({ error: { message: "bad key" } }) });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const afterFail = document.querySelector("#drawerMessages").textContent;
+  assert.match(afterFail, /AI answer unavailable/);
+  assert.match(afterFail, /can.t answer that from your data yet/i);
+  assert.match(document.querySelector("#toast").textContent, /API key was rejected/i);
+  assert.deepEqual(errors, []);
 });

@@ -17,6 +17,9 @@ The app tests pin the clock with `window.__POCKETLY_NOW__ = "2026-12-31T10:00:00
 | `tests/tools.test.mjs` | Tool schemas, all read tools and planners, proposal purity, apply/undo, conflict guard, validation errors |
 | `tests/assistant.test.mjs` | Routing, parsing, multi-turn tasks, confirmation lifecycle, permissions, stale/missing data, no fabricated numbers |
 | `tests/app.test.mjs` | jsdom boot of the real `index.html`, navigation, filtering, inline recategorisation, budget modal, assistant drawer and view, confirmation/edit/cancel/undo, reload persistence, sync, reset, theme, tools forms, XSS |
+| `tests/prices.test.mjs` | Fallback/live labelling, freshness grades, response parsers, cache round-trip, corrupt cache, partial feeds (no network) |
+| `tests/decide.test.mjs` | All 13 Decide tools, defaults, 13 sample scenarios, state helpers, report snapshots, documentation sections |
+| `tests/decide-assistant.test.mjs` | Decide tool schemas, "explain my result" for all 13 tools, live-price replies, note/scenario/report confirmation + edit + undo, conflict guards |
 | `tests/core.test.mjs` | The original 23 shopping-calculator checks (untouched) |
 
 ## Worked examples (31 December 2026)
@@ -103,13 +106,33 @@ Ask: **"Move the Toit payment to Entertainment"**
 - Turning off **read → transactions** in Accounts & Security makes "What's my spending this month?" reply with a permission denial and an Accounts & Security chip; turning off **write → budgets** stops budget proposals from being created.
 - Stale data (synced more than 48 hours ago) adds a warning callout at the end of calculator answers saying how old the data is.
 
+### 11. Decide mode and live prices
+
+Open **Decide** in the sidebar (or bottom nav). Each tool has a one-click **Sample scenario**; loading one is a normal state change and can be undone.
+
+- **Repair vs. replace** — load `repair-laptop` (repair ₹4,500, replacement ₹18,000, 2 years old, expected 4 years): repair ratio `4500 ÷ 18000 = 25.0%` (under 50%) and remaining life `(4 − 2) ÷ 4 = 50.0%` (over 25%) → **REPAIR IT**.
+- **Split cart** — load `split-bank-offer` (your cart ₹3,200, friend's ₹2,100, bank offer ₹750 off at a ₹5,000 minimum, ₹79 shipping, proportional split): combined cart ₹5,300 unlocks the offer; combined cart is below the ₹6,000 free-shipping threshold, so ₹79 shipping is pooled and split proportionally. Your discount share `750 × 3200 ÷ 5300 = ₹452.83`, friend's `₹297.17`; shipping shares `₹47.70` / `₹31.30`; you pay `3200 − 452.83 + 47.70 = ₹2,794.87`, friend pays `₹1,834.13`.
+- **True unit price** — load `unit-online-local`: CloudMart ₹182.10/piece vs Corner Store ₹180.00/piece → Corner Store wins, ₹210.00 saved per 100 pieces.
+- **Smart cart** — load `cart-over-budget`: total payable ₹2,399.00, budget remaining −₹399.00, card offer ₹150.00 applied, wants share 66.7% → **OVER BUDGET** with a wants caution.
+- **Live Prices** — the card shows a **Live** or **Cached / Fallback** badge, source and "Last updated". With network access press **Refresh prices**; both feeds are key-less public endpoints. Disconnect the network and press **Refresh prices** again: the badge stays **Cached / Fallback** with the last good or built-in snapshot, and no error is thrown. Tests mock `fetch` and never hit the network.
+- **Ask AI** — in the drawer try "What are the live prices?", "Explain my Cost per use result", "Draft a decision note for Smart cart" (confirm the Before → After card, then Undo), "Load sample scenario repair-laptop" and "Add my Repair vs. replace snapshot to report". Every change requires confirmation and can be edited, cancelled or undone.
+- **Persistence and report** — edit a value, write a decision note, add a report snapshot, reload: all are still there. **Print / PDF report** prints only the report summary. **Reset Decide data** clears inputs, notes and report with an Undo toast.
+
 ## Manual smoke checklist
 
 1. Open the app over `http://localhost` (not `file://`) and confirm Home shows ₹1,35,210 net available and the freshness chip.
-2. Navigate all five sections via sidebar and, on a narrow window, the bottom nav.
+2. Navigate all six sections via sidebar and, on a narrow window, the bottom nav.
 3. In Activity & Budgets, search "swiggy", filter by category, change a category inline and undo from the toast.
 4. Adjust a budget from the Budgets tab, then undo from the toast.
 5. Ask a question from the top-bar drawer; confirm chips, charts/tables and the “Verified with 1 tool” trace render.
 6. Make a change through the assistant; confirm, undo and reload to check persistence.
 7. Toggle dark mode, reload, and reset demo data from Accounts & Security.
-8. Disable network after first load and reload to verify the service worker serves the new cache (`pocketly-v5`).
+8. In Decide, step through all 13 tools and their sample scenarios; check rule notes and Decision notes render.
+9. Refresh Live Prices online (expect **Live**), then offline (expect **Cached / Fallback** and the last-updated timestamp).
+10. Save a decision note and a report snapshot, reload to confirm persistence, print the report, then reset Decide data and undo.
+11. Ask the assistant to explain a Decide result and to draft a note, load a scenario and add a report snapshot; confirm each card and undo one.
+12. Disable network after first load and reload to verify the service worker serves the new cache (`pocketly-v10`).
+12b. Open **Settings**: profile fields use the same 44px gold-bordered inputs in light and dark; the two Appearance theme cards show a colour swatch, title, description and a gold check on the active theme; Saved profile shows a gold avatar badge and aligned label/value rows (no stray indentation). On phones the theme cards and profile fields stack in one column.
+13. Visual polish (v9): check that every text box (Activity search/filters, Tools and Decide forms, Accounts -> AI answers, profile fields, chat composer) has a 44px rounded gold-bordered style, a gold focus ring and no number spinners; selects show a gold chevron in both themes.
+14. Check the effects: move the pointer over a card to see the gold spotlight follow it; hover a primary button for the shimmer sweep; click buttons for the ripple; switch views for the blur-fade; on a phone-width window the bottom nav floats as a glass dock; scrolling shows the thin gold progress bar at the top. All motion is disabled under `prefers-reduced-motion`.
+15. Open Accounts & Security -> AI answers: the card shows the built-in Gemini model and a key field that never displays the stored key; Test connection, save an override, toggle AI off and back on.

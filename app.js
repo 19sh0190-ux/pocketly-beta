@@ -11,18 +11,27 @@
   const finance = window.PocketlyFinance;
   const tools = window.PocketlyTools;
   const assistant = window.PocketlyAssistant;
+  const decide = window.PocketlyDecide || null;
+  const prices = window.PocketlyPrices || null;
+  const decideUI = window.PocketlyDecideUI || null;
+  const llm = window.PocketlyLLM || null;
   if (!finance || !tools || !assistant) return;
+  let aiSettings = null;
+  let aiBusy = false;
 
   const doc = document;
   const THEME_KEY = "pocketly.theme.v2";
-  const VIEWS = ["home", "activity", "tools", "assistant", "accounts"];
+  const VIEWS = ["home", "activity", "tools", "decide", "assistant", "accounts", "settings"];
   const PAGE_META = {
     home: { title: "Home", subtitle: "Your money at a glance" },
     activity: { title: "Activity & Budgets", subtitle: "Every transaction, every limit" },
     tools: { title: "Tools & Planning", subtitle: "Deterministic calculators for real decisions" },
+    decide: { title: "Decide", subtitle: "13 money-decision tools with live reference prices" },
     assistant: { title: "Assistant", subtitle: "Answers from tested tools — never guessed" },
-    accounts: { title: "Accounts & Security", subtitle: "Sources, permissions and your data" }
+    accounts: { title: "Accounts & Security", subtitle: "Sources, permissions and your data" },
+    settings: { title: "Settings", subtitle: "Your profile, appearance and preferences" }
   };
+  const THEME_META = { light: "#b8891f", dark: "#14110b" };
   const ACCOUNT_TYPE_LABEL = { checking: "Checking", savings: "Savings", credit: "Credit card", loan: "Loan", wallet: "Wallet" };
 
   /* ------------------------------ icons ------------------------------- */
@@ -31,8 +40,12 @@
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>',
     activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg>',
     tools: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 7h8M8 12h2m3 0h3M8 16h2m3 0h3"/></svg>',
+    decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14"/><path d="m5 7-3 6a3.2 3.2 0 0 0 6 0z"/><path d="m19 7-3 6a3.2 3.2 0 0 0 6 0z"/><path d="M8 21h8"/></svg>',
     sparkles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6L4.5 11l5.6-2z"/><path d="M18.5 3v3M17 4.5h3"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v6c0 4.2 2.8 7.4 7 9 4.2-1.6 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>',
+    palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-2 0-1.3-1.1-1.8-1.1-3 0-1.2 1-2 2.4-2H17a4 4 0 0 0 4-4c0-3.9-3.8-7-9-7z"/><circle cx="7.8" cy="10" r="1"/><circle cx="11" cy="7.4" r="1"/><circle cx="15" cy="8.4" r="1"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>',
     send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-5 16-3.5-6.5z"/><path d="m11.5 13.5 4-4"/></svg>',
@@ -86,8 +99,10 @@
     drawerOpen: false,
     toastTimer: null,
     lastFocus: null,
-    modal: null
+    modal: null,
+    prices: null
   };
+  let pricesRefreshing = false;
 
   const now = () => (window.__POCKETLY_NOW__ ? new Date(window.__POCKETLY_NOW__) : new Date());
   const todayOf = () => finance.todayIso(now());
@@ -231,7 +246,7 @@
   }
 
   function ctxFor() {
-    return ctx();
+    return { ...ctx(), prices: state.prices || null };
   }
 
   /* ------------------------------- toast ------------------------------ */
@@ -276,20 +291,28 @@
     if (theme === "dark") doc.documentElement.setAttribute("data-theme", "dark");
     else doc.documentElement.removeAttribute("data-theme");
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#0e1512" : "#f6f3ec");
+    if (meta) meta.setAttribute("content", THEME_META[theme === "dark" ? "dark" : "light"]);
     const label = $("[data-theme-label]");
     if (label) label.textContent = theme === "dark" ? "Light mode" : "Dark mode";
     const toggleIcon = $(".theme-toggle [data-icon]");
     if (toggleIcon) {
       toggleIcon.innerHTML = ICONS[theme === "dark" ? "sun" : "moon"];
     }
+    $$("[data-theme-choice]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme));
+    });
+  }
+
+  function setTheme(theme, options) {
+    const nextTheme = theme === "dark" ? "dark" : "light";
+    try { window.localStorage.setItem(THEME_KEY, nextTheme); } catch (error) { /* ignore */ }
+    applyTheme(nextTheme);
+    if (options && options.rerender && state.view === "settings") renderSettings();
   }
 
   function toggleTheme() {
     const isDark = doc.documentElement.getAttribute("data-theme") === "dark";
-    const nextTheme = isDark ? "light" : "dark";
-    try { window.localStorage.setItem(THEME_KEY, nextTheme); } catch (error) { /* ignore */ }
-    applyTheme(nextTheme);
+    setTheme(isDark ? "light" : "dark", { rerender: true });
   }
 
   function hydrateStaticIcons() {
@@ -352,6 +375,12 @@
       messages.forEach((message) => container.appendChild(buildMessage(message)));
       if (!messages.length) {
         container.appendChild(el("div", { class: "empty-state" }, el("strong", { text: "No messages yet" }), el("p", { text: "Ask about spending, bills, goals or a change you want to make." })));
+      }
+      if (aiBusy) {
+        container.appendChild(el("div", { class: "msg assistant ai-typing", "aria-live": "polite" },
+          el("span", { class: "msg-avatar", "aria-hidden": "true" }),
+          el("div", { class: "msg-body" }, el("div", { class: "bubble", text: "Thinking with the AI model…" }))
+        ));
       }
     });
   }
@@ -514,7 +543,7 @@
     if (block.title) card.appendChild(el("div", { class: "block-title", text: block.title }));
     const labels = block.labels || [];
     const series = (block.series || []).map((item) => ({
-      name: item.name || "Series", color: item.color || "#1f5f4a",
+      name: item.name || "Series", color: item.color || "#c49a3a",
       values: (item.values || []).map((value) => (Number.isFinite(Number(value)) ? Number(value) : 0))
     }));
     const all = series.reduce((acc, item) => acc.concat(item.values), []);
@@ -714,6 +743,44 @@
           afterValue: after.enabled ? "On" : "Off",
           afterNote: "proposed state",
           rows: [{ label: "Rule", value: before.name }]
+        };
+      }
+      case "decide.note": {
+        const clip = (text, max) => {
+          const value = String(text || "");
+          return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+        };
+        return {
+          beforeValue: before.note ? clip(before.note, 90) : "No note",
+          beforeNote: "current decision note",
+          afterValue: after.note ? clip(after.note, 90) : "No note",
+          afterNote: after.note ? "proposed decision note" : "note will be cleared",
+          rows: [{ label: "Tool", value: after.label || before.label || "" }]
+        };
+      }
+      case "decide.scenario": {
+        return {
+          beforeValue: before.label || "Current inputs",
+          beforeNote: before.scenario ? "previous sample scenario" : "current inputs",
+          afterValue: after.label || "Sample scenario",
+          afterNote: "sample scenario to load",
+          rows: [
+            { label: "Tool", value: decide && decide.TOOL_BY_KEY[after.activeTool] ? decide.TOOL_BY_KEY[after.activeTool].title : String(after.activeTool || "") },
+            { label: "Headline after loading", value: after.headline || "—" }
+          ]
+        };
+      }
+      case "decide.report.add": {
+        const unit = (count) => `${count} entr${count === 1 ? "y" : "ies"}`;
+        return {
+          beforeValue: unit(before.count || 0),
+          beforeNote: "current report",
+          afterValue: unit(after.count || 0),
+          afterNote: "after adding this snapshot",
+          rows: [
+            { label: "Tool", value: decide && decide.TOOL_BY_KEY[after.toolKey] ? decide.TOOL_BY_KEY[after.toolKey].title : String(after.toolKey || "") },
+            { label: "Snapshot", value: after.headline || "—" }
+          ]
         };
       }
       default:
@@ -1294,7 +1361,7 @@
       content.appendChild(el("div", { class: "section" }, buildLineBlock({
         title: "Projected balance with your current monthly contribution",
         labels: calc.series.map((point) => point.label),
-        series: [{ name: "Projected", color: "#1f5f4a", values: growthSeries }]
+        series: [{ name: "Projected", color: "#c49a3a", values: growthSeries }]
       })));
       if (!calc.onTrack && calc.gap > 0) {
         content.appendChild(el("div", { class: "callout warning", style: { marginTop: "12px" } }, el("div", {}, el("strong", { text: "Your current plan falls short" }), el("span", { text: `At ${money(calc.monthlyContribution)} a month you are projected to reach ${money(calc.projectedAtTarget)} — ${money(calc.gap)} short. Raising it to ${money(calc.requiredMonthly)} a month closes the gap, with roughly ${money(calc.interestEarnedAtTarget)} of interest earned along the way.` }))));
@@ -1450,7 +1517,7 @@
       labels: result.series.map((point) => point.label),
       series: [
         { name: "Current path", color: "#94a3b8", values: result.series.map((point) => Math.round(point.base)) },
-        { name: "Scenario", color: "#1f5f4a", values: result.series.map((point) => Math.round(point.scenario)) }
+        { name: "Scenario", color: "#b0851c", values: result.series.map((point) => Math.round(point.scenario)) }
       ]
     })));
     content.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } }, el("div", {}, el("strong", { text: result.shortfallMonth ? `Cash dips below zero in month ${result.shortfallMonth}` : "Scenario is based on this month's pace" }), el("span", { text: `Income ${money(result.baseMonthlyIncome)} → ${money(result.scenarioMonthlyIncome)}; spending ${money(result.baseMonthlyExpenses)} → ${money(result.scenarioMonthlyExpenses)}. ${result.reductionCategory ? `Category cut: ${money(result.reductionAmount)} less ${result.reductionCategory} spending.` : result.oneOffExpense ? `One-off expense of ${money(result.oneOffExpense)} in month ${result.oneOffMonth}.` : ""}` }))));
@@ -1476,6 +1543,15 @@
     ["It reads your stored accounts, transactions, budgets, bills and goals on this device.", "Every number comes from a tested tool — it never does mental arithmetic or invents a figure.", "If a detail is missing it asks a short follow-up and remembers the task across reloads.", "Any change is shown as a Before → After card. Nothing changes until you press Confirm, and you can Undo afterwards."].forEach((text) => list.appendChild(el("li", { text })));
     how.appendChild(list);
     rail.appendChild(how);
+
+    if (llm) {
+      const ai = el("div", { class: "rail-card" });
+      ai.appendChild(el("h3", { text: "AI answers" }));
+      const on = llm.isConfigured(aiSettings);
+      ai.appendChild(el("p", { text: on ? `On — open-ended questions the on-device tools can't answer go to ${aiLabel(aiSettings)}. Finance numbers and changes still stay with the deterministic tools.` : "Off — answers come only from the on-device rules and calculators." }));
+      ai.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "open-accounts" }, text: on ? "Manage AI settings" : "Set up AI answers" }));
+      rail.appendChild(ai);
+    }
 
     const tasks = el("div", { class: "rail-card" });
     tasks.appendChild(el("h3", { text: "Open tasks" }));
@@ -1538,15 +1614,107 @@
     if (ask) ask.focus();
   }
 
+  function aiErrorMessage(text, tone, title) {
+    return { id: finance.makeId("msg", now()), role: "assistant", createdAt: finance.isoNow(now()), text, blocks: [{ type: "callout", tone: tone || "warning", title: title || "AI answer", text: text }], toolCalls: [], taskId: null };
+  }
+
+  function appendAssistantMessage(data, message) {
+    const next = finance.clone(data);
+    next.messages.push(message);
+    next.meta.lastAssistantAt = finance.isoNow(now());
+    return next;
+  }
+
+  function aiLabel(settings) {
+    if (!llm || !settings) return "AI answers";
+    const provider = llm.PROVIDERS[settings.provider] ? llm.PROVIDERS[settings.provider].label : settings.provider;
+    return `${provider} · ${settings.model || ""}`.trim();
+  }
+
+  function aiSystemPrompt() {
+    return [
+      "You are the optional AI helper inside Pocketly, a private, on-device personal-finance learning app used in India (currency INR, ₹).",
+      "Pocketly's deterministic on-device assistant already handles personal-data questions, its 13 Decide money-decision calculators, live reference prices, and every change to stored data (always behind a confirmation card).",
+      "Rules you must follow:",
+      "- Never invent, estimate or calculate the user's personal financial numbers, and never claim to have read or changed their accounts, budgets, goals, bills or Decide inputs.",
+      "- If a question needs their data, a calculator, a decision-tool result, live prices or a change, say briefly that the on-device assistant does that, and suggest the exact in-app question or tool (for example \"What's my spending this month?\", \"Set my dining budget to 8000\", \"Explain my Cost per use result\", \"What are the live prices?\").",
+      "- Otherwise answer general money concepts, definitions, study questions and everyday questions clearly and accurately in plain language. Keep answers under about 180 words, using short paragraphs or a few bullets. Use ₹ and Indian examples when helpful.",
+      "- You are a learning aid, not a financial adviser: do not give personalised investment, loan or credit advice.",
+      "- Never ask for or repeat secrets, API keys, PINs or passwords.",
+      `Today is ${todayOf()}.`
+    ].join("\n");
+  }
+
+  function aiHistory(messages) {
+    return (Array.isArray(messages) ? messages : [])
+      .filter((message) => message && (message.role === "user" || message.role === "assistant") && typeof message.text === "string")
+      .slice(-9)
+      .map((message) => ({ role: message.role, content: message.text.slice(0, 1500) }));
+  }
+
+  function finishAiPending() {
+    aiBusy = false;
+    if (state.view === "assistant" || state.drawerOpen) {
+      renderMessages();
+      scrollChatToEnd();
+    }
+  }
+
   function sendMessage(text) {
     const clean = String(text || "").trim();
-    if (!clean) return;
+    if (!clean) return Promise.resolve();
+    if (aiBusy) {
+      showToast("Still waiting for the AI answer…");
+      return Promise.resolve();
+    }
     const result = assistant.respond(state.data, clean, ctxFor());
     if (result.error) {
       showToast(result.error);
-      return;
+      return Promise.resolve();
     }
-    commit(result.data, { scrollChat: true, focusComposer: true });
+    const useAi = Boolean(llm && aiSettings && llm.isConfigured(aiSettings) && result.intent === "unknown");
+    if (!useAi) {
+      commit(result.data, { scrollChat: true, focusComposer: true });
+      return Promise.resolve(result);
+    }
+    // Keep the deterministic conversation up to the user's question; the
+    // "I can't answer" fallback is replaced by the AI reply (or restored on failure).
+    const base = finance.clone(result.data);
+    const last = base.messages[base.messages.length - 1];
+    if (last && last.role === "assistant") base.messages.pop();
+    aiBusy = true;
+    commit(base, { scrollChat: true, focusComposer: true });
+    const history = aiHistory(base.messages);
+    const fallback = result.reply || aiErrorMessage("I can't answer that from your data yet, and the AI answer is unavailable right now.", "warning", "AI answer unavailable");
+    return llm.chat({ settings: aiSettings, system: aiSystemPrompt(), messages: history }).then((reply) => {
+      aiBusy = false;
+      if (reply.ok) {
+        const message = {
+          id: finance.makeId("msg", now()), role: "assistant", createdAt: finance.isoNow(now()),
+          text: reply.text,
+          blocks: [
+            { type: "callout", tone: "info", title: `AI answer · ${aiLabel(aiSettings)}`, text: "Generated by an AI model for an open-ended question. Pocketly's own numbers and any data changes still come only from its tested on-device tools." },
+            { type: "chips", title: "Next", actions: [{ label: "What can you do?", prompt: "What can you do?" }, { label: "Open Decide", action: "navigate", view: "decide" }] }
+          ],
+          toolCalls: [], taskId: null
+        };
+        commit(appendAssistantMessage(state.data, message), { scrollChat: true, focusComposer: true });
+        return reply;
+      }
+      const fallbackMessage = Object.assign({}, fallback, {
+        id: finance.makeId("msg", now()), createdAt: finance.isoNow(now()),
+        blocks: (Array.isArray(fallback.blocks) ? fallback.blocks.slice() : []).concat([{ type: "callout", tone: "warning", title: "AI answer unavailable", text: reply.error || "The AI provider didn't answer. Showing the on-device answer instead." }])
+      });
+      commit(appendAssistantMessage(state.data, fallbackMessage), { scrollChat: true, focusComposer: true });
+      showToast(reply.error || "AI answer unavailable — showing the on-device answer.");
+      return reply;
+    }).catch(() => {
+      aiBusy = false;
+      const fallbackMessage = Object.assign({}, fallback, { id: finance.makeId("msg", now()), createdAt: finance.isoNow(now()) });
+      commit(appendAssistantMessage(state.data, fallbackMessage), { scrollChat: true, focusComposer: true });
+      showToast("AI answer unavailable — showing the on-device answer.");
+      return { ok: false, error: "unexpected" };
+    });
   }
 
   function handlePrompt(text) {
@@ -1555,7 +1723,231 @@
     sendMessage(text);
   }
 
+  /* ------------------------------ decide ------------------------------ */
+
+  function currentPricesState() {
+    if (!prices) return null;
+    if (!state.prices) state.prices = prices.readState(window.localStorage, now());
+    return state.prices;
+  }
+
+  function refreshPrices(options) {
+    const opts = options || {};
+    if (!prices) {
+      if (opts.announce) showToast("Live prices aren't available in this build.");
+      return Promise.resolve(null);
+    }
+    if (pricesRefreshing) return Promise.resolve(state.prices);
+    pricesRefreshing = true;
+    let request;
+    try {
+      request = prices.refresh({ now: now(), storage: window.localStorage });
+    } catch (error) {
+      pricesRefreshing = false;
+      if (opts.announce) showToast("Live prices unavailable right now.");
+      return Promise.resolve(null);
+    }
+    return request.then((result) => {
+      pricesRefreshing = false;
+      state.prices = result.state;
+      if (state.view === "decide" && decideUI) renderDecide();
+      if (opts.announce) {
+        if (result.fetchedLive) showToast(`Live prices updated · ${result.state.source}`);
+        else showToast(`Live prices unavailable — showing ${result.state.label.toLowerCase()} reference values.`);
+      }
+      return result;
+    }).catch(() => {
+      pricesRefreshing = false;
+      if (opts.announce) showToast("Live prices unavailable right now.");
+      return null;
+    });
+  }
+
+  function maybeAutoRefreshPrices() {
+    if (!prices) return;
+    let online = true;
+    try { online = window.navigator.onLine !== false; } catch (error) { /* ignore */ }
+    if (!online) return;
+    const current = currentPricesState();
+    if (!current || current.status === "live") return;
+    // Best-effort background refresh; failures keep the saved/built-in fallback.
+    refreshPrices({ announce: false });
+  }
+
+  function renderDecide() {
+    const root = $("#decideContent");
+    if (!root) return;
+    if (!decide || !decideUI) {
+      root.textContent = "";
+      root.appendChild(el("div", { class: "empty-state" }, el("strong", { text: "Decide mode isn't loaded" }), el("p", { text: "The Decide scripts are missing from this build." })));
+      return;
+    }
+    if (!state.data.decide) decide.ensureState(state.data, todayOf());
+    const api = {
+      getDecide: () => state.data.decide,
+      getPrices: () => currentPricesState() || (prices ? prices.fallbackState(now()) : { label: "Cached / Fallback", source: "Built-in fallback", updatedAt: now().toISOString(), ageMinutes: 0, status: "fallback", rates: [] }),
+      getToday: () => todayOf(),
+      getNow: () => now().getTime(),
+      updateDecide: (fn, options) => updateDecide(fn, options),
+      rerender: () => renderDecide(),
+      resetDecide: () => resetDecideData(),
+      loadScenario: (key) => loadDecideScenario(key),
+      refreshPrices: () => refreshPrices({ announce: true }),
+      print: () => printDecideReport(),
+      toast: (message) => showToast(message),
+      ask: (text) => handlePrompt(text)
+    };
+    decideUI.render(root, api);
+    decideUI.bind(root);
+  }
+
+  function updateDecide(fn, options) {
+    const opts = options || {};
+    if (!decide) return;
+    const next = finance.clone(state.data);
+    if (!next.decide) decide.ensureState(next, todayOf());
+    next.decide = fn(finance.clone(next.decide));
+    next.decide.updatedAt = finance.isoNow(now());
+    next.meta.lastUpdatedAt = next.decide.updatedAt;
+    if (opts.rerender === false) {
+      state.data = next;
+      finance.saveState(window.localStorage, next);
+      if (opts.toast) showToast(opts.toast);
+      return;
+    }
+    commit(next, opts.toast ? { toast: opts.toast } : undefined);
+  }
+
+  function loadDecideScenario(key) {
+    if (!decide) return;
+    const scenario = decide.scenarioById(key);
+    if (!scenario) { showToast("That sample scenario isn't available."); return; }
+    const previous = state.data;
+    const next = finance.clone(state.data);
+    if (!next.decide) decide.ensureState(next, todayOf());
+    const applied = decide.applyScenario(next.decide, key, todayOf());
+    applied.updatedAt = finance.isoNow(now());
+    next.decide = applied;
+    next.meta.lastUpdatedAt = applied.updatedAt;
+    commit(next, { toast: { message: `Loaded sample scenario: ${scenario.label}`, action: { label: "Undo", onClick: () => commit(previous, { toast: "Previous Decide inputs restored" }) } } });
+  }
+
+  function resetDecideData() {
+    if (!decide) return;
+    const previous = state.data;
+    const next = finance.clone(state.data);
+    next.decide = decide.defaultState(todayOf());
+    next.decide.updatedAt = finance.isoNow(now());
+    next.meta.lastUpdatedAt = next.decide.updatedAt;
+    commit(next, { toast: { message: "Decide inputs, notes and report cleared", action: { label: "Undo", onClick: () => commit(previous, { toast: "Decide data restored" }) } } });
+  }
+
+  function printDecideReport() {
+    try {
+      if (typeof window.print === "function") window.print();
+      else showToast("Printing isn't available in this browser.");
+    } catch (error) {
+      showToast("Printing isn't available in this browser.");
+    }
+  }
+
   /* ----------------------------- accounts ----------------------------- */
+
+  function aiStatusSummary(settings) {
+    if (!llm || !settings) return "Off — on-device answers only";
+    const provider = llm.PROVIDERS[settings.provider] ? llm.PROVIDERS[settings.provider].label : settings.provider;
+    if (!settings.enabled) return "Off — on-device answers only";
+    if (!settings.apiKey) return "No API key — on-device answers only";
+    const source = settings.source === "built-in" ? "built-in public key" : "your saved key";
+    return `On · ${provider} · ${settings.model} · ${source}`;
+  }
+
+  function readAiForm() {
+    const providerEl = $("#aiProvider");
+    const modelEl = $("#aiModel");
+    const keyEl = $("#aiKey");
+    const current = llm ? llm.getSettings(window.localStorage) : null;
+    const provider = providerEl && providerEl.value ? providerEl.value : (current ? current.provider : "gemini");
+    const typedKey = keyEl ? String(keyEl.value || "").trim() : "";
+    const model = (modelEl && String(modelEl.value || "").trim()) || llm.PROVIDERS[provider].defaultModel;
+    let apiKey = typedKey;
+    if (!apiKey && current && current.provider === provider) apiKey = current.apiKey;
+    if (!apiKey) {
+      const builtIn = llm.builtInSettings();
+      if (builtIn && builtIn.provider === provider) apiKey = builtIn.apiKey;
+    }
+    return { provider, model, apiKey };
+  }
+
+  function testAiConnection() {
+    if (!llm) { showToast("AI module isn't loaded in this build."); return Promise.resolve(null); }
+    const form = readAiForm();
+    if (!form.apiKey) { showToast("Enter an API key first."); return Promise.resolve(null); }
+    const status = $("#aiStatus");
+    if (status) status.textContent = "Testing connection…";
+    return llm.chat({
+      settings: { provider: form.provider, model: form.model, apiKey: form.apiKey, enabled: true },
+      system: "You are testing a Pocketly AI connection. Reply with exactly: Connected",
+      messages: [{ role: "user", content: "Reply with exactly: Connected" }]
+    }).then((reply) => {
+      const node = $("#aiStatus");
+      if (reply.ok) {
+        if (node) node.textContent = `Connection OK · ${aiLabel({ provider: reply.provider, model: reply.model })} replied “${reply.text.slice(0, 40)}”`;
+        showToast(`AI connection works · ${reply.model}`);
+      } else {
+        if (node) node.textContent = `Test failed · ${reply.error}`;
+        showToast(reply.error || "AI connection test failed.");
+      }
+      return reply;
+    });
+  }
+
+  function renderAiCard() {
+    const card = el("section", { class: "card", id: "aiCard" });
+    const on = llm.isConfigured(aiSettings);
+    const head = el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { text: "AI answers" }),
+        el("p", { class: "card-sub", text: "Optional hosted AI for open-ended questions the on-device assistant can't answer. Every Pocketly number and any data change still comes from the deterministic tools; the AI is never asked to do your money arithmetic." })
+      ),
+      el("span", { class: `badge ${on ? "accent" : ""}`, id: "aiBadgeStatus", text: on ? "On" : "Off" })
+    );
+    card.appendChild(head);
+    if (!llm) {
+      card.appendChild(el("p", { class: "small muted", text: "The AI module isn't loaded in this build." }));
+      return card;
+    }
+    const current = aiSettings || llm.defaultSettings();
+    const providerOptions = llm.PROVIDER_KEYS.map((key) => {
+      const opt = el("option", { value: key, text: `${llm.PROVIDERS[key].label}${llm.builtInSettings() && llm.builtInSettings().provider === key ? " (built-in key)" : ""}` });
+      if (key === current.provider) opt.selected = true;
+      return opt;
+    });
+    const providerSelect = el("select", { class: "select", id: "aiProvider" }, providerOptions);
+    const modelInput = el("input", { class: "input", id: "aiModel", type: "text", value: current.model || "", placeholder: llm.PROVIDERS[current.provider].defaultModel, autocomplete: "off", spellcheck: "false" });
+    const keyInput = el("input", { class: "input", id: "aiKey", type: "password", value: "", placeholder: current.apiKey ? "Key active — leave blank to keep it" : "Paste your API key", autocomplete: "new-password", spellcheck: "false" });
+    const grid = el("div", { class: "form-grid-2" },
+      field("Provider", providerSelect),
+      field("Model", modelInput, `Default for this provider: ${llm.PROVIDERS[current.provider].defaultModel}`),
+      field("API key", keyInput, `Stored only in this browser (localStorage). ${llm.PROVIDERS[current.provider].keyHint} Get a key at ${llm.PROVIDERS[current.provider].keysUrl}`)
+    );
+    card.appendChild(grid);
+    const status = el("p", { class: "small muted", id: "aiStatus", style: { marginTop: "10px" }, text: aiStatusSummary(current) });
+    card.appendChild(status);
+    const actions = el("div", { class: "row wrap", style: { marginTop: "10px" } });
+    actions.appendChild(el("button", { type: "button", class: "primary-btn", dataset: { action: "ai-save" }, text: "Save AI settings" }));
+    actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "ai-test" }, text: "Test connection" }));
+    const toggleLabel = current.enabled ? "Turn AI answers off" : "Turn AI answers on";
+    actions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "ai-toggle" }, text: toggleLabel }));
+    card.appendChild(actions);
+    card.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } },
+      el("div", {},
+        el("strong", { text: "What leaves this device" }),
+        el("span", { text: `Only when the on-device assistant has no fixed answer and AI answers are on, your question and recent chat turns are sent to ${llm.PROVIDERS[current.provider].label} with the key above. Nothing is sent while you use the deterministic tools, Decide, budgets, goals or bills. The built-in public key is visible to anyone using this site, so treat it as free-tier only and rotate it if needed.` })
+      )
+    ));
+    return card;
+  }
 
   function renderAccounts() {
     const root = $("#accountsContent");
@@ -1655,6 +2047,9 @@
     permCard.appendChild(permCols);
     rightCol.appendChild(permCard);
 
+    /* AI answers (optional hosted model) */
+    if (llm) rightCol.appendChild(renderAiCard());
+
     /* Data & privacy */
     const dataCard = el("section", { class: "card" });
     dataCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Your data" }), el("p", { class: "card-sub", text: "Stored under pocketly.finance.v2 in this browser's local storage." }))));
@@ -1663,7 +2058,7 @@
     dataActions.appendChild(el("button", { type: "button", class: "ghost-btn danger-btn", dataset: { action: "reset-data" } }, iconEl("trash"), el("span", { text: "Reset demo data" })));
     dataCard.appendChild(dataActions);
     dataCard.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } },
-      el("div", {}, el("strong", { text: "Privacy by design" }), el("span", { text: "Pocketly has no backend, no analytics and no AI API. The assistant runs on deterministic rules and calculators in this page, so your financial data never leaves this device." }))
+      el("div", {}, el("strong", { text: "Privacy by design" }), el("span", { text: "Pocketly has no Pocketly backend and no analytics. The deterministic assistant runs on rules and calculators in this page. If you leave optional AI answers on, only open-ended questions and recent chat turns are sent to the chosen AI provider — your accounts, transactions, budgets, goals, bills and Decide inputs are never sent by the AI layer." }))
     ));
     rightCol.appendChild(dataCard);
 
@@ -1678,6 +2073,226 @@
     wrap.appendChild(input);
     wrap.appendChild(el("span", { class: "track" }));
     return wrap;
+  }
+
+  /* ------------------------------ settings ---------------------------- */
+
+  const PROFILE_FORM_FIELDS = [
+    { key: "fullName", id: "profileFullName", label: "Full name", placeholder: "e.g. Aarav Sharma", autocomplete: "name", maxlength: "80", hint: "Shown on your profile summary." },
+    { key: "name", id: "profileName", label: "Preferred name", placeholder: "e.g. Aarav", autocomplete: "given-name", maxlength: "40", hint: "Used in greetings and by the assistant." },
+    { key: "email", id: "profileEmail", label: "Email", type: "email", inputmode: "email", placeholder: "you@example.com", autocomplete: "email", maxlength: "120" },
+    { key: "phone", id: "profilePhone", label: "Phone", type: "tel", inputmode: "tel", placeholder: "+91 98765 43210", autocomplete: "tel", maxlength: "24" },
+    { key: "city", id: "profileCity", label: "City", placeholder: "e.g. Bengaluru", autocomplete: "address-level2", maxlength: "60" },
+    { key: "occupation", id: "profileOccupation", label: "Occupation", placeholder: "e.g. Product designer", autocomplete: "organization-title", maxlength: "60" }
+  ];
+
+  function initialsOf(profile) {
+    const source = (profile && (profile.fullName || profile.name)) || "";
+    const parts = source.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "?";
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  }
+
+  function profileFieldNode(profile, config) {
+    const attrs = {
+      class: "input",
+      id: config.id,
+      name: config.key,
+      type: config.type || "text",
+      value: profile[config.key] || "",
+      placeholder: config.placeholder || "",
+      autocomplete: config.autocomplete || "off",
+      maxlength: config.maxlength || "80"
+    };
+    if (config.inputmode) attrs.inputmode = config.inputmode;
+    return field(config.label, el("input", attrs), config.hint);
+  }
+
+  function readProfileForm() {
+    const profile = {};
+    PROFILE_FORM_FIELDS.forEach((config) => {
+      const input = doc.getElementById(config.id);
+      profile[config.key] = input ? input.value.trim() : "";
+    });
+    return profile;
+  }
+
+  function validateProfile(profile) {
+    if (!profile.fullName) return { id: "profileFullName", message: "Enter your full name so Pocketly knows who it is talking to." };
+    if (!profile.name) return { id: "profileName", message: "Enter a preferred name — it is used in greetings and by the assistant." };
+    if (profile.name.length > 40) return { id: "profileName", message: "Preferred name must be 40 characters or fewer." };
+    if (profile.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(profile.email)) return { id: "profileEmail", message: "Enter a valid email address, or leave it blank." };
+    if (profile.phone) {
+      const digits = profile.phone.replace(/\D/g, "");
+      if (!/^[+()\-\s\d.]+$/.test(profile.phone) || digits.length < 7 || digits.length > 15) return { id: "profilePhone", message: "Enter a valid phone number with 7–15 digits, or leave it blank." };
+    }
+    if (profile.city.length > 60) return { id: "profileCity", message: "City must be 60 characters or fewer." };
+    if (profile.occupation.length > 60) return { id: "profileOccupation", message: "Occupation must be 60 characters or fewer." };
+    return null;
+  }
+
+  function saveProfileFromForm() {
+    const profile = readProfileForm();
+    const errorNode = $("#settingsProfileError");
+    $$("#settingsProfileForm [aria-invalid]").forEach((node) => node.removeAttribute("aria-invalid"));
+    const error = validateProfile(profile);
+    if (error) {
+      if (errorNode) {
+        errorNode.textContent = error.message;
+        errorNode.hidden = false;
+      }
+      const input = doc.getElementById(error.id);
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+      }
+      return;
+    }
+    if (errorNode) errorNode.hidden = true;
+    const previous = state.data;
+    const saved = finance.normalizeProfile(previous.profile);
+    const unchanged = finance.PROFILE_FIELDS.every((field) => (saved[field] || "") === (profile[field] || ""));
+    if (unchanged) {
+      showToast("Profile is already up to date.");
+      return;
+    }
+    const next = mutate((draft) => {
+      draft.profile = finance.normalizeProfile(profile);
+    });
+    commit(next, {
+      toast: {
+        message: "Profile saved — greetings and the assistant now use your preferred name.",
+        action: { label: "Undo", onClick: () => commit(previous, { toast: "Profile restored" }) }
+      }
+    });
+  }
+
+  function themeOption(choice, title, description, iconName) {
+    const active = (doc.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light") === choice;
+    const button = el("button", { type: "button", class: `theme-option${active ? " is-active" : ""}`, dataset: { action: "set-theme", themeChoice: choice }, "aria-pressed": String(active) },
+      el("span", { class: `theme-swatch theme-swatch-${choice}`, "aria-hidden": "true" },
+        el("span", { class: "swatch-dot" }),
+        el("span", { class: "swatch-line" }),
+        el("span", { class: "swatch-line short" })
+      ),
+      el("span", { class: "theme-option-text" },
+        el("strong", {}, iconEl(iconName), el("span", { text: title })),
+        el("span", { class: "small muted", text: description })
+      ),
+      el("span", { class: "theme-check", "aria-hidden": "true" }, iconEl("check"))
+    );
+    return button;
+  }
+
+  function renderSettings() {
+    const root = $("#settingsContent");
+    if (!root) return;
+    root.textContent = "";
+    const data = state.data;
+    const profile = finance.normalizeProfile(data.profile);
+
+    root.appendChild(el("div", { class: "page-intro" },
+      el("div", {},
+        el("h2", { text: "Settings & personalization" }),
+        el("p", { text: "Make Pocketly yours. Your profile stays in this browser and only changes how the app addresses you." })
+      ),
+      el("span", { class: "badge accent" }, iconEl("lock"), el("span", { text: "Stored on this device only" }))
+    ));
+
+    const grid = el("div", { class: "grid settings-grid" });
+    const left = el("div", { class: "stack" });
+    const right = el("div", { class: "stack" });
+
+    /* Personal details */
+    const profileCard = el("section", { class: "card", "aria-labelledby": "profileCardTitle" });
+    profileCard.appendChild(el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { id: "profileCardTitle" }, iconEl("user"), el("span", { text: "Personal details" })),
+        el("p", { class: "card-sub", text: "Fill in your name and contact details. The demo values are placeholders you can replace." })
+      )
+    ));
+
+    const form = el("form", { id: "settingsProfileForm", class: "profile-form", novalidate: true });
+    const gridFields = el("div", { class: "form-grid-2" });
+    PROFILE_FORM_FIELDS.forEach((config) => gridFields.appendChild(profileFieldNode(profile, config)));
+    form.appendChild(gridFields);
+    form.appendChild(el("p", { class: "small negative", id: "settingsProfileError", role: "alert", hidden: true }));
+    form.appendChild(el("div", { class: "form-actions" },
+      el("button", { type: "submit", class: "primary-btn", id: "saveProfileButton" }, iconEl("check"), el("span", { text: "Save changes" })),
+      el("button", { type: "button", class: "ghost-btn", dataset: { action: "reset-profile-form" }, text: "Discard changes" })
+    ));
+    profileCard.appendChild(form);
+    profileCard.appendChild(el("p", { class: "small muted profile-note" }, iconEl("lock"), el("span", { text: "Your details are never uploaded. Export or erase them any time from this page." })));
+    left.appendChild(profileCard);
+
+    /* Appearance */
+    const appearanceCard = el("section", { class: "card", "aria-labelledby": "appearanceCardTitle" });
+    appearanceCard.appendChild(el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { id: "appearanceCardTitle" }, iconEl("palette"), el("span", { text: "Appearance" })),
+        el("p", { class: "card-sub", text: "Both themes use the gold palette. Dark mode keeps the same warm tones on a deep espresso base." })
+      )
+    ));
+    appearanceCard.appendChild(el("div", { class: "theme-options" },
+      themeOption("light", "Gold light", "Warm ivory paper with deep gold accents.", "sun"),
+      themeOption("dark", "Midnight gold", "Deep espresso with soft gold highlights.", "moon")
+    ));
+    left.appendChild(appearanceCard);
+
+    /* Saved profile summary */
+    const summaryCard = el("section", { class: "card", "aria-labelledby": "profileSummaryTitle" });
+    summaryCard.appendChild(el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { id: "profileSummaryTitle" }, iconEl("shield"), el("span", { text: "Saved profile" })),
+        el("p", { class: "card-sub", text: "What Pocketly currently uses to greet you." })
+      ),
+      el("span", { class: "badge", text: "Private" })
+    ));
+    summaryCard.appendChild(el("div", { class: "profile-hero" },
+      el("span", { class: "avatar-xl", "aria-hidden": "true", text: initialsOf(profile) }),
+      el("div", {},
+        el("strong", { id: "settingsSummaryName", text: profile.fullName || profile.name }),
+        el("span", { class: "small muted", text: `Pocketly calls you ${profile.name}` })
+      )
+    ));
+    const detailRows = [
+      ["Preferred name", profile.name],
+      ["Email", profile.email],
+      ["Phone", profile.phone],
+      ["City", profile.city],
+      ["Occupation", profile.occupation]
+    ];
+    const summaryList = el("dl", { class: "profile-details" });
+    detailRows.forEach(([label, value]) => {
+      summaryList.appendChild(el("div", { class: "profile-detail-row" },
+        el("dt", { text: label }),
+        el("dd", { class: value ? "" : "muted", text: value || "Not added" })
+      ));
+    });
+    summaryCard.appendChild(summaryList);
+    right.appendChild(summaryCard);
+
+    /* Data & privacy shortcuts */
+    const dataCard = el("section", { class: "card", "aria-labelledby": "settingsDataTitle" });
+    dataCard.appendChild(el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { id: "settingsDataTitle" }, iconEl("lock"), el("span", { text: "Data & privacy" })),
+        el("p", { class: "card-sub", text: "No backend, no analytics, no cloud sync." })
+      )
+    ));
+    const dataActions = el("div", { class: "row wrap" });
+    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "reset-chat" } }, iconEl("refresh"), el("span", { text: "Reset conversation" })));
+    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "export-data" } }, iconEl("download"), el("span", { text: "Export JSON" })));
+    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn danger-btn", dataset: { action: "reset-data" } }, iconEl("trash"), el("span", { text: "Reset demo data" })));
+    dataCard.appendChild(dataActions);
+    dataCard.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } },
+      el("div", {}, el("strong", { text: "You are in control" }), el("span", { text: "Profile edits, budgets, goals and conversations are stored under pocketly.finance.v2 in this browser. Resetting demo data restores the original profile and gold light theme." }))
+    ));
+    right.appendChild(dataCard);
+
+    grid.appendChild(left);
+    grid.appendChild(right);
+    root.appendChild(grid);
   }
 
   /* ------------------------------- modal ------------------------------ */
@@ -1806,6 +2421,7 @@
   function resetEverything() {
     closeModal();
     const fresh = finance.buildSeed(todayOf(), now());
+    if (decide) decide.ensureState(fresh, todayOf());
     state.data = fresh;
     state.activityTab = "transactions";
     state.txSearch = "";
@@ -1861,6 +2477,11 @@
       if (!text) return;
       input.value = "";
       sendMessage(text);
+      return;
+    }
+    if (form.id === "settingsProfileForm") {
+      event.preventDefault();
+      saveProfileFromForm();
       return;
     }
     if (form.id === "toolSavingsForm") {
@@ -1951,6 +2572,7 @@
   function handleClick(event) {
     const target = event.target;
     if (!target || !target.closest) return;
+    attachRipple(event);
     const promptEl = target.closest("[data-prompt]");
     if (promptEl) {
       event.preventDefault();
@@ -1967,6 +2589,17 @@
     if (!actionEl) return;
     const action = actionEl.dataset.action;
     if (action === "toggle-theme") { toggleTheme(); return; }
+    if (action === "set-theme") {
+      const choice = actionEl.dataset.themeChoice === "dark" ? "dark" : "light";
+      setTheme(choice, { rerender: true });
+      showToast(`Theme set to ${choice === "dark" ? "Midnight gold" : "Gold light"}`);
+      return;
+    }
+    if (action === "reset-profile-form") {
+      renderSettings();
+      showToast("Unsaved profile changes discarded.");
+      return;
+    }
     if (action === "open-drawer") { openDrawer(); return; }
     if (action === "close-drawer") { closeDrawer(); return; }
     if (action === "open-accounts") { navigate("accounts"); return; }
@@ -2002,6 +2635,37 @@
       return;
     }
     if (action === "export-data") { exportData(); return; }
+    if (action === "ai-save") {
+      if (!llm) { showToast("AI module isn't loaded in this build."); return; }
+      const form = readAiForm();
+      if (!form.apiKey) {
+        showToast(`Enter an API key for ${llm.PROVIDERS[form.provider].label}, or switch back to the built-in provider.`);
+        return;
+      }
+      const saved = llm.saveSettings(window.localStorage, { provider: form.provider, model: form.model, apiKey: form.apiKey, enabled: true });
+      aiSettings = llm.getSettings(window.localStorage);
+      renderAccounts();
+      showToast(saved.apiKey ? `AI settings saved · ${aiLabel(aiSettings)}` : "AI settings saved");
+      return;
+    }
+    if (action === "ai-test") { testAiConnection(); return; }
+    if (action === "ai-toggle") {
+      if (!llm) { showToast("AI module isn't loaded in this build."); return; }
+      const current = llm.getSettings(window.localStorage);
+      if (current.enabled) {
+        llm.saveSettings(window.localStorage, { provider: current.provider, model: current.model, apiKey: current.apiKey, enabled: false });
+        aiSettings = llm.getSettings(window.localStorage);
+        renderAccounts();
+        showToast("AI answers turned off — using on-device answers only");
+      } else {
+        if (!current.apiKey) { showToast("Add an API key first, then turn AI answers on."); return; }
+        llm.saveSettings(window.localStorage, { provider: current.provider, model: current.model, apiKey: current.apiKey, enabled: true });
+        aiSettings = llm.getSettings(window.localStorage);
+        renderAccounts();
+        showToast(`AI answers on · ${aiLabel(aiSettings)}`);
+      }
+      return;
+    }
     if (action === "sync-all") {
       const previous = state.data;
       const stamp = finance.isoNow(now());
@@ -2052,11 +2716,66 @@
     if (state.drawerOpen) closeDrawer();
   }
 
+  /* -------------------------- visual effects -------------------------- */
+
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function updateScrollProgress() {
+    const bar = $("#scrollProgress");
+    if (!bar) return;
+    const docEl = doc.documentElement;
+    const max = Math.max(1, (docEl.scrollHeight || 0) - (window.innerHeight || 0));
+    const y = window.scrollY || docEl.scrollTop || 0;
+    const ratio = Math.min(1, Math.max(0, y / max));
+    bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }
+
+  function bindVisualEffects() {
+    doc.addEventListener("pointermove", (event) => {
+      const target = event.target && event.target.closest
+        ? event.target.closest(".card, .stat-card, .rail-card, .confirm-card, .budget-card, .hero-balance")
+        : null;
+      if (!target || !target.getBoundingClientRect) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      target.style.setProperty("--mx", `${Math.round(((event.clientX - rect.left) / rect.width) * 100)}%`);
+      target.style.setProperty("--my", `${Math.round(((event.clientY - rect.top) / rect.height) * 100)}%`);
+    }, { passive: true });
+    window.addEventListener("scroll", updateScrollProgress, { passive: true });
+    window.addEventListener("resize", updateScrollProgress);
+    updateScrollProgress();
+  }
+
+  function attachRipple(event) {
+    if (!event || prefersReducedMotion()) return;
+    const target = event.target && event.target.closest
+      ? event.target.closest(".primary-btn, .ghost-btn, .icon-btn, .tool-tab, .chip, .tab, .bottom-item, .nav-item")
+      : null;
+    if (!target || target.disabled || !target.getBoundingClientRect) return;
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const size = Math.max(rect.width, rect.height) * 1.1;
+    const ink = doc.createElement("span");
+    ink.className = "ripple-ink";
+    ink.setAttribute("aria-hidden", "true");
+    ink.style.width = `${size}px`;
+    ink.style.height = `${size}px`;
+    const px = typeof event.clientX === "number" && event.clientX > 0 ? event.clientX : rect.left + rect.width / 2;
+    const py = typeof event.clientY === "number" && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    ink.style.left = `${px - rect.left - size / 2}px`;
+    ink.style.top = `${py - rect.top - size / 2}px`;
+    target.appendChild(ink);
+    window.setTimeout(() => { if (ink.parentNode) ink.parentNode.removeChild(ink); }, 650);
+  }
+
   function bindEvents() {
     doc.addEventListener("click", handleClick);
     doc.addEventListener("submit", handleSubmit);
     doc.addEventListener("change", handleChange);
     doc.addEventListener("keydown", handleKeydown);
+    bindVisualEffects();
     window.addEventListener("hashchange", () => {
       const hash = window.location.hash.replace(/^#/, "");
       if (VIEWS.includes(hash) && hash !== state.view) {
@@ -2073,10 +2792,13 @@
     if (state.view === "home") renderHome();
     else if (state.view === "activity") renderActivity();
     else if (state.view === "tools") renderTools();
+    else if (state.view === "decide") renderDecide();
     else if (state.view === "assistant") renderAssistant();
     else if (state.view === "accounts") renderAccounts();
+    else if (state.view === "settings") renderSettings();
     renderMessages();
     renderRail();
+    updateScrollProgress();
   }
 
   function boot() {
@@ -2086,12 +2808,20 @@
     applyTheme(storedTheme === "dark" ? "dark" : "light");
     const loaded = finance.loadState(window.localStorage, todayOf(), now());
     state.data = loaded.data;
+    if (decide) decide.ensureState(state.data, todayOf());
+    if (prices) {
+      try { state.prices = prices.readState(window.localStorage, now()); } catch (error) { state.prices = prices.fallbackState(now()); }
+    }
+    if (llm) {
+      try { aiSettings = llm.getSettings(window.localStorage); } catch (error) { aiSettings = null; }
+    }
     finance.saveState(window.localStorage, state.data);
     const hash = window.location.hash.replace(/^#/, "");
     if (VIEWS.includes(hash)) state.view = hash;
     bindEvents();
     render();
     scrollChatToEnd();
+    maybeAutoRefreshPrices();
     doc.body.setAttribute("aria-busy", "false");
     if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
       try { navigator.serviceWorker.register("./service-worker.js").catch(() => {}); } catch (error) { /* ignore */ }
@@ -2102,8 +2832,11 @@
     getState: () => state,
     navigate: (view) => navigate(view),
     sendMessage: (text) => sendMessage(text),
+    getAiSettings: () => aiSettings,
+    testAiConnection: () => testAiConnection(),
     openDrawer: () => openDrawer(),
-    closeDrawer: () => closeDrawer()
+    closeDrawer: () => closeDrawer(),
+    refreshPrices: () => refreshPrices({ announce: true })
   };
 
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", boot);

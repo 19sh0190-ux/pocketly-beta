@@ -18,6 +18,30 @@
   const DAY_MS = 86400000;
   const STALE_AFTER_HOURS = 48;
 
+  /** Demo profile shown until the person edits Settings → Personal details. */
+  const DEFAULT_PROFILE = Object.freeze({
+    name: "Aarav",
+    fullName: "Aarav Sharma",
+    email: "aarav.sharma@example.com",
+    phone: "+91 98765 43210",
+    city: "Bengaluru",
+    occupation: "Product designer"
+  });
+
+  const PROFILE_FIELDS = ["name", "fullName", "email", "phone", "city", "occupation"];
+
+  /** Fill any missing profile fields on older saves without touching known values. */
+  function normalizeProfile(profile) {
+    const source = profile && typeof profile === "object" ? profile : {};
+    const clean = {};
+    PROFILE_FIELDS.forEach((field) => {
+      clean[field] = typeof source[field] === "string" ? source[field] : "";
+    });
+    if (!clean.name.trim()) clean.name = typeof source.name === "string" && source.name.trim() ? source.name.trim() : DEFAULT_PROFILE.name;
+    if (!clean.fullName.trim()) clean.fullName = clean.name;
+    return clean;
+  }
+
   /**
    * @typedef {Object} Account
    * @property {string} id
@@ -100,6 +124,15 @@
    * @property {Array<Object>} blocks
    * @property {Array<{name:string, ok:boolean}>} toolCalls
    * @property {string|null} taskId
+   */
+  /**
+   * @typedef {Object} Profile
+   * @property {string} name            Preferred name used in greetings and by the assistant.
+   * @property {string} fullName
+   * @property {string} email
+   * @property {string} phone
+   * @property {string} city
+   * @property {string} occupation
    */
   /**
    * @typedef {Object} PendingAction
@@ -421,7 +454,7 @@
     }));
 
     const goals = [
-      { id: "goal_emergency", name: "Emergency Fund", target: 300000, saved: 185000, targetDate: addMonths(todayText, 6, { clampDay: 28 }), monthlyContribution: 12000, color: "#4f8a6d" },
+      { id: "goal_emergency", name: "Emergency Fund", target: 300000, saved: 185000, targetDate: addMonths(todayText, 6, { clampDay: 28 }), monthlyContribution: 12000, color: "#b8891f" },
       { id: "goal_japan", name: "Japan Trip", target: 180000, saved: 62000, targetDate: addMonths(todayText, 12, { clampDay: 15 }), monthlyContribution: 8000, color: "#d97757" },
       { id: "goal_macbook", name: "New MacBook", target: 160000, saved: 48000, targetDate: addMonths(todayText, 4, { clampDay: 28 }), monthlyContribution: 10000, color: "#5b8def" }
     ];
@@ -489,7 +522,7 @@
 
     return {
       schemaVersion: SCHEMA_VERSION,
-      profile: { name: "Aarav" },
+      profile: normalizeProfile(DEFAULT_PROFILE),
       accounts,
       transactions,
       budgets,
@@ -527,7 +560,10 @@
       const raw = storage && storage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (isValidData(parsed)) return { data: parsed, seeded: false };
+        if (isValidData(parsed)) {
+          parsed.profile = normalizeProfile(parsed.profile);
+          return { data: parsed, seeded: false };
+        }
       }
     } catch (error) {
       // A corrupt or unavailable store never blocks the app; fall through to seed.
@@ -557,6 +593,9 @@
     STORAGE_KEY,
     DAY_MS,
     STALE_AFTER_HOURS,
+    DEFAULT_PROFILE,
+    PROFILE_FIELDS,
+    normalizeProfile,
     CATEGORY_META,
     BUDGET_CATEGORIES,
     ALL_CATEGORIES,

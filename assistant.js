@@ -8,11 +8,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./finance.js"), require("./tools.js"));
+    module.exports = factory(require("./finance.js"), require("./tools.js"), require("./decide.js"), require("./prices.js"));
   } else {
-    root.PocketlyAssistant = factory(root.PocketlyFinance, root.PocketlyTools);
+    root.PocketlyAssistant = factory(root.PocketlyFinance, root.PocketlyTools, root.PocketlyDecide, root.PocketlyPrices);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (finance, tools) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (finance, tools, decide, prices) {
   "use strict";
 
   const MONTHS = {
@@ -82,7 +82,9 @@
   const ctxOf = (nowOrCtx) => {
     if (nowOrCtx && typeof nowOrCtx === "object" && !(nowOrCtx instanceof Date) && nowOrCtx.now !== undefined) {
       const date = nowOrCtx.now instanceof Date ? nowOrCtx.now : new Date(nowOrCtx.now);
-      return { now: date, today: nowOrCtx.today || finance.todayIso(date) };
+      const out = { now: date, today: nowOrCtx.today || finance.todayIso(date) };
+      if (nowOrCtx.prices && typeof nowOrCtx.prices === "object") out.prices = nowOrCtx.prices;
+      return out;
     }
     const date = nowOrCtx instanceof Date ? nowOrCtx : nowOrCtx ? new Date(nowOrCtx) : new Date();
     return { now: date, today: finance.todayIso(date) };
@@ -312,12 +314,118 @@
     return Boolean(extractCategory(text));
   }
 
+  /* ------------------------- Decide mode routing ------------------------ */
+
+  const DECIDE_TEXT_PATTERNS = [
+    ["unit", /\b(unit price|unit pricing|price per (?:gram|g|ml|millilit(?:re|er)|piece|load)|true price|cheaper per)\b/],
+    ["offers", /\b(offer decoder|bogo|buy \d+ get \d+|cashback|crossed.?out price|was price|offer check)\b/],
+    ["traps", /\b(trick scanner|sales tricks?|dark patterns?|pressure tactics?|pause score)\b/],
+    ["value", /\b(need vs\.? want|need or want|24.?hour pause|opportunity cost)\b/],
+    ["shrink", /\b(shrinkflation|smaller pack|pack size|quantity surcharge)\b/],
+    ["emi", /\b(emi decoder|emi \/ bnpl|bnpl|no.?cost emi|emi plan|emi charges|instal?ment plan)\b/],
+    ["subscriptions", /\b(subscription check|subscription drain|subscription cost|five.?year.*subscription|subscription.*five.?year)\b/],
+    ["cart", /\b(smart cart|cart budget|shopping cart|free.?shipping threshold|card offer|wants? share)\b/],
+    ["life", /\b(work.?time cost|life cost|hours of work|how many hours.*work|time cost)\b/],
+    ["cpu", /\b(cost per use|cool.?down)\b/],
+    ["bundle", /\b(bundle vs\.? single|bundle or single|combo pack|bundle check|overbuying)\b/],
+    ["split", /\b(split cart|split the (?:bill|cart|order)|split with (?:a )?friend|bank offer)\b/],
+    ["repair", /\b(repair vs\.? replace|repair or replace|repair check|repair ratio)\b/]
+  ];
+
+  function decideToolFromText(text) {
+    const raw = norm(text);
+    if (!raw) return null;
+    if (decide && Array.isArray(decide.SCENARIO_DEFS)) {
+      for (const def of decide.SCENARIO_DEFS) {
+        if (new RegExp(`\\b${def.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(raw)) return def.tool;
+      }
+    }
+    for (const [key, pattern] of DECIDE_TEXT_PATTERNS) {
+      if (pattern.test(raw)) return key;
+    }
+    return null;
+  }
+
+  function decideToolFromExplicitTitle(text) {
+    const raw = norm(text);
+    if (!raw || !decide) return null;
+    const titles = decide.TOOLS.flatMap((tool) => [tool.title, tool.shortTitle]).sort((a, b) => b.length - a.length);
+    for (const title of titles) {
+      if (raw.includes(title.toLowerCase())) {
+        const tool = decide.TOOLS.find((item) => item.title === title || item.shortTitle === title);
+        if (tool) return tool.key;
+      }
+    }
+    return null;
+  }
+
+  // Looser aliases are only used inside Decide follow-ups (notes, scenarios,
+  // report snapshots) where the user is clearly naming one of the 13 tools.
+  const DECIDE_LOOSE_PATTERNS = [
+    ["unit", /\b(unit price|unit pricing|per (?:gram|g|kg|ml|litre|liter|piece)|grain house|value basket)\b/],
+    ["offers", /\b(offer|offers|bogo|cashback)\b/],
+    ["traps", /\b(trap|traps|trick|tricks|tactics?)\b/],
+    ["value", /\b(need vs\.? want|need or want|24.?hour pause|opportunity cost)\b/],
+    ["shrink", /\b(shrinkflation|pack size|smaller pack)\b/],
+    ["emi", /\b(emi|emis|bnpl|instal?ments?)\b/],
+    ["subscriptions", /\b(subscriptions?|recurring drain)\b/],
+    ["cart", /\b(cart|shopping|grocery|groceries)\b/],
+    ["life", /\b(work.?time|hours of work|life cost)\b/],
+    ["cpu", /\b(cost per use|cool.?down)\b/],
+    ["bundle", /\b(bundle|bundles|combo)\b/],
+    ["split", /\b(split|friend|friends|bank offer)\b/],
+    ["repair", /\b(repair|replace|laptop|phone)\b/]
+  ];
+
+  function decideToolMention(text) {
+    const direct = decideToolFromText(text) || decideToolFromExplicitTitle(text);
+    if (direct) return direct;
+    const raw = norm(text);
+    if (!raw) return null;
+    for (const [key, pattern] of DECIDE_LOOSE_PATTERNS) {
+      if (pattern.test(raw)) return key;
+    }
+    return null;
+  }
+
+  function isDecideExplain(raw) {
+    if (!/^(?:please\s+)?explain\b/.test(raw)) return false;
+    return /\b(result|calculation|calc|decision|snapshot|tool|score|verdict)\b/.test(raw) || Boolean(decideToolFromText(raw));
+  }
+
+  function isDecideNote(raw) {
+    return /\bdecision note\b/.test(raw) || (/^(?:please\s+)?(?:draft|write|save)\b/.test(raw) && /\bnote\b/.test(raw));
+  }
+
+  function isDecideReportAdd(raw) {
+    return (/\b(add|save|put)\b.*\breport\b/.test(raw)) || (/\breport\b.*\bsnapshot\b/.test(raw)) || /\badd (?:this|the|my) (?:result|snapshot)\b/.test(raw);
+  }
+
+  function isDecideScenario(raw) {
+    return /\b(load|apply|use|try|switch to|run)\b.*\bscenario\b/.test(raw) || /\bsample scenario\b/.test(raw) || /\bload the sample\b/.test(raw);
+  }
+
+  function isLivePricesQuestion(raw) {
+    return /\b(live prices?|exchange rates?|fx rates?|usd\s*(?:to|in|→)\s*inr|inr\s*(?:to|in)\s*usd|dollar.*rupee|rupee.*dollar|bitcoin|btc|ethereum|eth price|refresh (?:live )?prices?|market prices?)\b/.test(raw);
+  }
+
+  function isEmiDebtQuestion(raw) {
+    return /\b(pay ?off|payoff|debt|owe|how long|when will|clear)\b/.test(raw) && !/\b(decoder|bnpl|no.?cost|plan|charges|fees|teaching|true total)\b/.test(raw);
+  }
+
   function classifyIntent(text) {
     const raw = norm(text);
     if (!raw) return "unknown";
     if (/^(hi|hello|hey|namaste|good (morning|afternoon|evening))\b/.test(raw) && raw.split(" ").length <= 5) return "greeting";
     if (/^(thanks|thank you|thx|great,? thanks|ok,? thanks|cheers)\b/.test(raw)) return "thanks";
     if (/\b(what can you do|how can you help|help me|what do you do|how do you work|what can i ask|show me examples)\b/.test(raw)) return "help";
+    if (isDecideExplain(raw)) return "decide_explain";
+    if (isDecideNote(raw)) return "decide_note";
+    if (isDecideReportAdd(raw)) return "decide_report_add";
+    if (isDecideScenario(raw)) return "decide_scenario";
+    if (isLivePricesQuestion(raw)) return "live_prices";
+    const decideKey = decideToolFromText(raw);
+    if (decideKey && !(decideKey === "emi" && isEmiDebtQuestion(raw))) return "decide_tool";
     if (/\b(recategori[sz]e|re-?categori[sz]e)\b/.test(raw) || (/\b(move|switch|change|mark|put|assign)\b/.test(raw) && /\b(transaction|payment|charge|purchase|expense|to|into|as|under)\b/.test(raw) && (hasCategoryConfident(text.replace(/^.*\b(?:to|into|as|under)\b/i, "")) || /\b(transaction|payment|charge|purchase|expense)\b/.test(raw)) && (/\b(to|into|as|under)\b/.test(raw) || /\b(transaction|payment|charge|purchase)\b/.test(raw)))) return "recategorize";
     if (/\b(budget|spending limit|limit)\b/.test(raw) && /\b(set|change|update|increase|raise|reduce|lower|cut|decrease|create|make|bump|adjust|move)\b/.test(raw) && !/\b(am i|are we|how much|what('s| is)|do i|did i|over)\b/.test(raw)) return "budget_update";
     if (/\b(remind|reminder)\b/.test(raw) && (/\b(before|days?|bill|rent|due|netflix|spotify|insurance|loan|emi|card|subscription|premium)\b/.test(raw) || /\b(set|change|update|add)\b/.test(raw))) return "reminder_update";
@@ -828,7 +936,7 @@
         { label: "Target", value: money(calc.target), hint: `in ${calc.months} month${calc.months === 1 ? "" : "s"}` },
         { label: "Gap", value: money(calc.gap), hint: calc.gap > 0 ? "left to fund" : "fully funded", tone: calc.gap > 0 ? "warning" : "positive" }
       ] },
-      { type: "line_chart", title: "Projected balance if you save the required amount monthly", labels: calc.series.map((point) => point.label), series: [{ name: "Projected", color: "#2f7d5b", values: calc.series.map((point) => Math.round(point.balance + calc.requiredMonthly * point.month)) }], valuePrefix: "₹" }
+      { type: "line_chart", title: "Projected balance if you save the required amount monthly", labels: calc.series.map((point) => point.label), series: [{ name: "Projected", color: "#c49a3a", values: calc.series.map((point) => Math.round(point.balance + calc.requiredMonthly * point.month)) }], valuePrefix: "₹" }
     ];
     const textOut = `To reach ${money(calc.target)} by ${shortDate(calc.targetDate)} (${calc.months} months), you’d need to set aside about ${money(calc.requiredMonthly)} per month, assuming a ${calc.annualReturnPct}% annual return.`;
     return { data, reply: addAssistant(data, ctx, textOut, blocks, call, taskId) };
@@ -1222,7 +1330,7 @@
         { label: "Lowest balance", value: money(result.lowestBalance), hint: result.shortfallMonth ? `dips below zero in month ${result.shortfallMonth}` : `in month ${result.lowestMonth}`, tone: result.lowestBalance < 0 ? "negative" : "neutral" },
         { label: "Monthly surplus", value: money(result.monthlySurplusScenario), hint: `now ${money(result.monthlySurplusBase)}`, tone: "neutral" }
       ] },
-      { type: "line_chart", title: "Projected cash balance", labels: result.series.map((point) => point.label), series: [{ name: "Current path", color: "#94a3b8", values: result.series.map((point) => Math.round(point.base)) }, { name: "Scenario", color: "#2f7d5b", values: result.series.map((point) => Math.round(point.scenario)) }], valuePrefix: "₹" },
+      { type: "line_chart", title: "Projected cash balance", labels: result.series.map((point) => point.label), series: [{ name: "Current path", color: "#b3a58c", values: result.series.map((point) => Math.round(point.base)) }, { name: "Scenario", color: "#b0851c", values: result.series.map((point) => Math.round(point.scenario)) }], valuePrefix: "₹" },
       { type: "callout", tone: result.shortfallMonth ? "warning" : "info", title: result.shortfallMonth ? `Cash dips below zero in month ${result.shortfallMonth}` : "Scenario outlook", text: `Monthly income changes from ${money(result.baseMonthlyIncome)} to ${money(result.scenarioMonthlyIncome)} and monthly spending from ${money(result.baseMonthlyExpenses)} to ${money(result.scenarioMonthlyExpenses)}. Your ${money(result.startingBalance)} starting balance is projected over ${result.months} months with ${result.annualReturnPct}% assumed annual return.` },
       { type: "chips", actions: [{ label: "Try a bigger cut", prompt: "What if I cut dining by 30%?" }, { label: "Check safe to spend", prompt: "How much can I safely spend?" }] }
     ];
@@ -1231,6 +1339,183 @@
   }
 
   /* ------------------------- main turn dispatcher ----------------------- */
+
+  /* ----------------------------- Decide mode ---------------------------- */
+
+  function ensureDecide(data, ctx) {
+    if (!data.decide || typeof data.decide !== "object") decide.ensureState(data, ctx.today);
+    return data.decide;
+  }
+
+  function newTask(ctx, intent, slots) {
+    return {
+      id: finance.makeId("task", ctx.now), kind: "task", intent, status: "collecting", slots: slots || {}, missing: [],
+      candidates: [], pendingActionId: null, createdAt: finance.isoNow(ctx.now), updatedAt: finance.isoNow(ctx.now)
+    };
+  }
+
+  function decideChips(result) {
+    return {
+      type: "chips",
+      title: "Next steps",
+      actions: [
+        { label: "Open Decide", action: "navigate", view: "decide" },
+        { label: "Add to report", prompt: `Add my ${result.title} snapshot to report` },
+        { label: "Draft a decision note", prompt: `Draft a decision note for ${result.title}` }
+      ]
+    };
+  }
+
+  function decideResultBlocks(result) {
+    const blocks = [
+      { type: "metric_grid", items: result.metrics.map((item) => ({ label: item.label, value: item.value, hint: item.hint, tone: item.tone })) }
+    ];
+    if (result.callout && result.callout.text) blocks.push({ type: "callout", tone: result.callout.tone || "info", title: result.callout.title || "Decision notes", text: result.callout.text });
+    blocks.push({ type: "callout", tone: "info", title: "How this is calculated", text: result.rule });
+    if (Array.isArray(result.notes) && result.notes.length) {
+      blocks.push({ type: "callout", tone: "info", title: "Decision notes", text: result.notes.join(" ") });
+    }
+    blocks.push(decideChips(result));
+    return blocks;
+  }
+
+  function decideCompute(data, ctx, text, intent) {
+    ensureDecide(data, ctx);
+    const toolKey = decideToolFromText(text) || decideToolFromExplicitTitle(text) || data.decide.activeTool;
+    const outcome = tools.computeDecisionTool(data, { tool: toolKey }, ctx);
+    if (!outcome.ok) return plainError(data, ctx, null, outcome.error, [{ name: "computeDecisionTool", ok: false }]);
+    const result = outcome.result;
+    const stored = /\b(explain|my|last|current|saved)\b/.test(norm(text));
+    const headline = `${result.title}: ${result.headline.value}.${result.headline.hint ? ` ${result.headline.hint}` : ""}`;
+    const intro = stored
+      ? `${headline} This uses the inputs saved in Decide — open Decide to change them.`
+      : `${headline}`;
+    const message = addAssistant(data, ctx, intro, decideResultBlocks(result), [{ name: "computeDecisionTool", ok: true }], null);
+    return { data, reply: message, intent: intent || "decide_tool", tool: true };
+  }
+
+  function draftNoteFor(data, ctx, toolKey) {
+    ensureDecide(data, ctx);
+    const result = decide.compute(toolKey, data.decide.inputs[toolKey], { today: ctx.today });
+    if (!result) return "";
+    const note = result.callout && result.callout.text ? `${result.headline.value} — ${result.callout.text}` : `${result.headline.value}${result.headline.hint ? ` — ${result.headline.hint}` : ""}`;
+    return String(note).replace(/\s+/g, " ").trim().slice(0, 600);
+  }
+
+  function quotedNote(text) {
+    const match = /(?:saying|that says|note\s*[:=-]|with(?: the)? text)\s*[:\-]?\s*["“']?(.+?)["”']?\s*$/i.exec(String(text || ""));
+    return match && match[1] && match[1].trim().length > 1 ? match[1].trim().slice(0, 600) : null;
+  }
+
+  function decideNoteStep(data, ctx, text, intent, task) {
+    ensureDecide(data, ctx);
+    const raw = String(text || "");
+    const direct = Boolean(task && task.slots && task.slots.directNote);
+    const toolKey = (task && task.slots && task.slots.toolKey) || decideToolMention(raw) || data.decide.activeTool;
+    const meta = decide.TOOL_BY_KEY[toolKey];
+    let note;
+    if (direct) note = /\b(clear|remove|delete|erase)\b/i.test(raw) && raw.trim().split(/\s+/).length <= 3 ? "" : raw.trim().slice(0, 600);
+    else if (/\b(clear|remove|delete|erase)\b/i.test(raw) && !/\b(saying|text)\b/i.test(raw)) note = "";
+    else note = quotedNote(raw) || draftNoteFor(data, ctx, toolKey);
+    const outcome = tools.proposeDecideNote(data, { tool: toolKey, note }, ctx);
+    if (!outcome.ok) return plainError(data, ctx, task, outcome.error, [{ name: "proposeDecideNote", ok: false }]);
+    if (outcome.noChange) {
+      if (task) { task.status = "completed"; task.updatedAt = finance.isoNow(ctx.now); }
+      const message = addAssistant(data, ctx, outcome.message, [{ type: "chips", actions: [{ label: "Open Decide", action: "navigate", view: "decide" }] }], [], task ? task.id : null);
+      return { data, reply: message, intent: intent || "decide_note" };
+    }
+    const current = task || newTask(ctx, intent || "decide_note");
+    current.intent = intent || "decide_note";
+    current.slots = { toolKey };
+    const prompt = note
+      ? `Here’s a decision note for ${meta.title}. Nothing is saved until you confirm.`
+      : `Here’s the note I’d clear for ${meta.title}. Nothing changes until you confirm.`;
+    return { ...finalizeProposal(data, ctx, current, outcome.proposal, prompt), intent: intent || "decide_note" };
+  }
+
+  function decideScenarioKey(text) {
+    const raw = norm(text);
+    for (const def of decide.SCENARIO_DEFS) {
+      if (raw.includes(def.key)) return def.key;
+    }
+    const toolKey = decideToolMention(raw);
+    if (toolKey) {
+      const matches = decide.scenariosForTool(toolKey);
+      if (matches.length) return matches[0].key;
+    }
+    return null;
+  }
+
+  function decideScenarioStep(data, ctx, text, intent, task) {
+    ensureDecide(data, ctx);
+    const key = decideScenarioKey(text);
+    if (!key) {
+      const current = task || newTask(ctx, intent || "decide_scenario");
+      current.status = "collecting";
+      current.slots = { awaitingScenario: true };
+      current.updatedAt = finance.isoNow(ctx.now);
+      if (!data.tasks.some((item) => item.id === current.id)) data.tasks.push(current);
+      const chips = decide.SCENARIO_DEFS.slice(0, 6).map((def) => ({ label: def.label.split(" — ")[0], prompt: `Load sample scenario ${def.key}` }));
+      const message = addAssistant(data, ctx, "Which one-click sample scenario should I load? Name a tool (for example “repair laptop”, “offer decoder” or “split bank offer”), or pick one below.", [{ type: "chips", title: "Sample scenarios", actions: chips }], [], current.id);
+      return { data, reply: message, intent: intent || "decide_scenario", task: current };
+    }
+    const scenario = decide.scenarioById(key);
+    const meta = decide.TOOL_BY_KEY[scenario.tool];
+    const outcome = tools.proposeDecideScenario(data, { scenario: key }, ctx);
+    if (!outcome.ok) return plainError(data, ctx, task, outcome.error, [{ name: "proposeDecideScenario", ok: false }]);
+    if (outcome.noChange) {
+      if (task) { task.status = "completed"; task.updatedAt = finance.isoNow(ctx.now); }
+      const message = addAssistant(data, ctx, outcome.message, [{ type: "chips", actions: [{ label: "Open Decide", action: "navigate", view: "decide" }] }], [], task ? task.id : null);
+      return { data, reply: message, intent: intent || "decide_scenario" };
+    }
+    const current = task || newTask(ctx, intent || "decide_scenario");
+    current.intent = intent || "decide_scenario";
+    current.slots = { scenario: key };
+    const prompt = `Here’s the sample scenario I’d load into ${meta.title}: “${scenario.label}”. Your current inputs are replaced only after you confirm.`;
+    return { ...finalizeProposal(data, ctx, current, outcome.proposal, prompt), intent: intent || "decide_scenario" };
+  }
+
+  function decideReportStep(data, ctx, text, intent, task) {
+    ensureDecide(data, ctx);
+    const toolKey = decideToolMention(text) || (task && task.slots && task.slots.toolKey) || data.decide.activeTool;
+    const meta = decide.TOOL_BY_KEY[toolKey];
+    const outcome = tools.proposeDecideReportAdd(data, { tool: toolKey }, ctx);
+    if (!outcome.ok) return plainError(data, ctx, task, outcome.error, [{ name: "proposeDecideReportAdd", ok: false }]);
+    if (outcome.noChange) {
+      if (task) { task.status = "completed"; task.updatedAt = finance.isoNow(ctx.now); }
+      const message = addAssistant(data, ctx, outcome.message, [{ type: "chips", actions: [{ label: "Open Decide", action: "navigate", view: "decide" }] }], [], task ? task.id : null);
+      return { data, reply: message, intent: intent || "decide_report_add" };
+    }
+    const current = task || newTask(ctx, intent || "decide_report_add");
+    current.intent = intent || "decide_report_add";
+    current.slots = { toolKey };
+    const prompt = `Here’s the ${meta.title} snapshot I’d add to your report. Your report changes only after you confirm.`;
+    return { ...finalizeProposal(data, ctx, current, outcome.proposal, prompt), intent: intent || "decide_report_add" };
+  }
+
+  function livePricesReply(data, ctx, intent) {
+    const live = ctx.prices && typeof ctx.prices === "object" ? ctx.prices : (prices ? prices.fallbackState(ctx.now) : null);
+    if (!live) return plainError(data, ctx, null, "Live reference prices aren’t available in this build.", []);
+    const minutes = Number(live.ageMinutes);
+    const age = !Number.isFinite(minutes) ? "unknown" : Math.round(minutes) < 1 ? "just now" : Math.round(minutes) < 60 ? `${Math.round(minutes)} min ago` : `${Math.round(minutes / 60)} hr${Math.round(minutes / 60) === 1 ? "" : "s"} ago`;
+    const updated = String(live.updatedAt || "").replace("T", " ").slice(0, 16);
+    const tone = live.status === "live" ? "success" : "info";
+    const rows = Array.isArray(live.rates) ? live.rates : [];
+    const text = rows.length
+      ? `Live reference prices are ${String(live.label || "Cached / Fallback").toLowerCase()} — ${rows[0].label} is ${rows[0].display}. Source: ${live.source || "Built-in fallback"}, last updated ${age} (${updated} UTC).`
+      : "I don’t have any reference price rows to show right now.";
+    const blocks = [];
+    if (rows.length) blocks.push({ type: "metric_grid", items: rows.slice(0, 6).map((row) => ({ label: row.label, value: row.display, hint: row.source })) });
+    blocks.push({
+      type: "callout",
+      tone,
+      title: `${live.label || "Cached / Fallback"} · ${live.source || "Built-in fallback"}`,
+      text: `Last updated ${age} (${updated} UTC). These are reference market rates from free public sources, not product prices, a quote or a trade. Open Decide to refresh prices or use the 13 decision tools.`
+    });
+    blocks.push({ type: "chips", title: "Decide", actions: [{ label: "Open Decide", action: "navigate", view: "decide" }, { label: "Explain my last result", prompt: "Explain my last decision result" }] });
+    const message = addAssistant(data, ctx, text, blocks, [{ name: "getLivePrices", ok: true }], null);
+    return { data, reply: message, intent: intent || "live_prices", tool: true };
+  }
 
   function cancelTask(data, ctx, task) {
     task.status = "cancelled";
@@ -1249,6 +1534,9 @@
       case "rule_toggle": return ruleStep(data, ctx, text, task);
       case "savings_calc": return savingsStep(data, ctx, text, task);
       case "affordability": return affordabilityStep(data, ctx, text, task);
+      case "decide_note": return decideNoteStep(data, ctx, text, "decide_note", task);
+      case "decide_scenario": return decideScenarioStep(data, ctx, text, "decide_scenario", task);
+      case "decide_report_add": return decideReportStep(data, ctx, text, "decide_report_add", task);
       default: return cancelTask(data, ctx, task);
     }
   }
@@ -1310,10 +1598,26 @@
         result = smallReply(next, ctx, intent, "You’re welcome. I’m here whenever you want to check your numbers.", [{ type: "chips", actions: HELP_CHIPS.slice(0, 3) }]);
         break;
       case "help":
-        result = smallReply(next, ctx, intent, "I can explain your spending, check bills and budgets, test savings goals or debt payoff, and propose changes to your data. I use fixed calculation tools for every number, and I ask before changing anything.", [
+        result = smallReply(next, ctx, intent, "I can explain your spending, check bills and budgets, test savings goals or debt payoff, explain your 13 Decide results and live reference prices, and propose changes to your data. I use fixed calculation tools for every number, and I ask before changing anything.", [
           { type: "callout", tone: "info", title: "How I stay accurate", text: "I never do arithmetic in my head. Every figure comes from a tested tool running on your stored data, and every change needs your confirmation." },
-          { type: "chips", title: "Try one of these", actions: HELP_CHIPS.concat([{ label: "Set a budget", prompt: "Set my dining budget to 8000" }, { label: "Create a goal", prompt: "Create a goal for a bike 120000 by Dec 2027" }]) }
+          { type: "chips", title: "Try one of these", actions: HELP_CHIPS.concat([{ label: "Decide: cost per use", prompt: "Explain my Cost per use result" }, { label: "Live prices", prompt: "What are the live prices?" }, { label: "Set a budget", prompt: "Set my dining budget to 8000" }, { label: "Create a goal", prompt: "Create a goal for a bike 120000 by Dec 2027" }]) }
         ]);
+        break;
+      case "decide_explain":
+      case "decide_tool":
+        result = decideCompute(next, ctx, clean, intent);
+        break;
+      case "decide_note":
+        result = decideNoteStep(next, ctx, clean, intent, null);
+        break;
+      case "decide_report_add":
+        result = decideReportStep(next, ctx, clean, intent, null);
+        break;
+      case "decide_scenario":
+        result = decideScenarioStep(next, ctx, clean, intent, null);
+        break;
+      case "live_prices":
+        result = livePricesReply(next, ctx, intent);
         break;
       case "budget_update":
         result = { ...budgetStep(next, ctx, clean, null), intent };
@@ -1432,6 +1736,22 @@
       task.slots = { ...task.slots, ruleId: action.payload.ruleId, enabled: null };
       task.missing = ["enabled"];
       question = `Sure — should I turn “${action.before.name}” on or off instead?`;
+    } else if (action.type === "decide.note") {
+      const meta = decide.TOOL_BY_KEY[action.payload.toolKey];
+      task.intent = "decide_note";
+      task.slots = { toolKey: action.payload.toolKey, directNote: true };
+      task.missing = ["note"];
+      question = `Sure — what should the new decision note for ${meta ? meta.title : "this tool"} say? Reply with the note text, or send “clear” to remove it.`;
+    } else if (action.type === "decide.scenario") {
+      task.intent = "decide_scenario";
+      task.slots = { awaitingScenario: true };
+      task.missing = ["scenario"];
+      question = "Sure — which one-click sample scenario should I load instead? For example “repair laptop”, “offer decoder” or “split bank offer”.";
+    } else if (action.type === "decide.report.add") {
+      task.intent = "decide_report_add";
+      task.slots = {};
+      task.missing = ["tool"];
+      question = "Sure — which Decide tool’s snapshot should I add to your report instead? For example “smart cart”, “EMI decoder” or “repair vs replace”.";
     } else {
       return { ok: false, error: "I can’t edit that kind of action.", data };
     }

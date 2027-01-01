@@ -7,11 +7,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./finance.js"));
+    module.exports = factory(require("./finance.js"), require("./decide.js"));
   } else {
-    root.PocketlyTools = factory(root.PocketlyFinance);
+    root.PocketlyTools = factory(root.PocketlyFinance, root.PocketlyDecide);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (finance) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (finance, decide) {
   "use strict";
 
   const DAY_MS = 86400000;
@@ -114,6 +114,26 @@
     proposeRuleToggle: {
       description: "Build a confirmation proposal to enable or disable an automation rule.",
       input_schema: { type: "object", required: ["ruleId", "enabled"], properties: { ruleId: { type: "string" }, enabled: { type: "boolean" } }, additionalProperties: false },
+      mutating: false
+    },
+    computeDecisionTool: {
+      description: "Run one of the 13 deterministic Pocketly Decide money-decision tools over stored or supplied inputs.",
+      input_schema: { type: "object", required: ["tool"], properties: { tool: { type: "string", enum: ["unit", "offers", "traps", "value", "shrink", "emi", "subscriptions", "cart", "life", "cpu", "bundle", "split", "repair"] }, inputs: { type: "object" } }, additionalProperties: false },
+      mutating: false
+    },
+    proposeDecideNote: {
+      description: "Build a confirmation proposal to save or clear a Decide tool decision note.",
+      input_schema: { type: "object", required: ["tool", "note"], properties: { tool: { type: "string" }, note: { type: "string", maxLength: 600 } }, additionalProperties: false },
+      mutating: false
+    },
+    proposeDecideScenario: {
+      description: "Build a confirmation proposal to load a one-click sample scenario into a Decide tool.",
+      input_schema: { type: "object", required: ["scenario"], properties: { scenario: { type: "string" } }, additionalProperties: false },
+      mutating: false
+    },
+    proposeDecideReportAdd: {
+      description: "Build a confirmation proposal to add a Decide tool result snapshot to the user's report.",
+      input_schema: { type: "object", required: ["tool"], properties: { tool: { type: "string" } }, additionalProperties: false },
       mutating: false
     },
     applyPendingAction: {
@@ -911,6 +931,104 @@
     return { ok: true, noChange: false, proposal: action };
   }
 
+  /* ----------------------- Decide mode (pure) --------------------------- */
+
+  function decideToolKey(value) {
+    const raw = String(value || "").trim().toLowerCase();
+    if (!raw) return null;
+    if (decide.TOOL_KEYS.includes(raw)) return raw;
+    const byTitle = decide.TOOLS.find((tool) => tool.title.toLowerCase() === raw || tool.shortTitle.toLowerCase() === raw || tool.title.toLowerCase().includes(raw));
+    return byTitle ? byTitle.key : null;
+  }
+
+  function ensureDecideFor(data, ctx) {
+    if (!data.decide || typeof data.decide !== "object") decide.ensureState(data, todayOf({}, ctx));
+    return data.decide;
+  }
+
+  function computeDecisionTool(data, args, ctx) {
+    args = args || {};
+    const toolKey = decideToolKey(args.tool);
+    if (!toolKey) return { ok: false, error: `Unknown decision tool. Choose one of: ${decide.TOOL_KEYS.join(", ")}.` };
+    ensureDecideFor(data, ctx);
+    const toolInputs = args.inputs && typeof args.inputs === "object" ? args.inputs : data.decide.inputs[toolKey];
+    const result = decide.compute(toolKey, toolInputs, { today: todayOf(args, ctx) });
+    if (!result) return { ok: false, error: "That decision tool could not be calculated." };
+    return { ok: true, tool: toolKey, result, inputs: clone(toolInputs), formula: result.rule };
+  }
+
+  function proposeDecideNote(data, args, ctx) {
+    args = args || {};
+    const toolKey = decideToolKey(args.tool);
+    if (!toolKey) return { ok: false, error: "Which tool is this note for?" };
+    ensureDecideFor(data, ctx);
+    const meta = decide.TOOL_BY_KEY[toolKey];
+    const note = String(args.note === undefined || args.note === null ? "" : args.note).trim().slice(0, 600);
+    const previous = data.decide.notes[toolKey] || "";
+    if (previous === note) return { ok: true, noChange: true, message: note ? `The ${meta.title} note already says that.` : `There is no decision note saved for ${meta.title}.` };
+    const preview = note.length > 90 ? `${note.slice(0, 87)}...` : note;
+    const action = proposalBase(
+      "decide.note",
+      `${note ? "Save" : "Clear"} decision note · ${meta.shortTitle}`,
+      note ? `${meta.title} note: ${preview}` : `Clear the saved decision note for ${meta.title}`,
+      { toolKey, note: previous, label: meta.title },
+      { toolKey, note, label: meta.title },
+      { toolKey, note },
+      ctx
+    );
+    return { ok: true, noChange: false, proposal: action };
+  }
+
+  function proposeDecideScenario(data, args, ctx) {
+    args = args || {};
+    const key = String(args.scenario || args.scenarioKey || "").trim();
+    const scenario = decide.scenarioById(key);
+    if (!scenario) return { ok: false, error: `I don't know that sample scenario. Choose one of: ${decide.SCENARIO_DEFS.map((item) => item.key).join(", ")}.` };
+    ensureDecideFor(data, ctx);
+    const today = todayOf(args, ctx);
+    const before = clone(data.decide);
+    const afterState = decide.applyScenario(before, key, today);
+    const meta = decide.TOOL_BY_KEY[scenario.tool];
+    if (before.activeTool === afterState.activeTool && before.lastScenario === key && JSON.stringify(before.inputs[scenario.tool]) === JSON.stringify(afterState.inputs[scenario.tool])) {
+      return { ok: true, noChange: true, message: `The “${scenario.label}” sample scenario is already loaded.` };
+    }
+    const previousLabel = before.lastScenario && decide.scenarioById(before.lastScenario) ? decide.scenarioById(before.lastScenario).label : "Current inputs";
+    const action = proposalBase(
+      "decide.scenario",
+      `Load sample scenario · ${meta.shortTitle}`,
+      `${meta.title}: ${previousLabel} → ${scenario.label}`,
+      { scenario: before.lastScenario || null, label: previousLabel, activeTool: before.activeTool },
+      { scenario: key, label: scenario.label, activeTool: scenario.tool, headline: decide.compute(scenario.tool, afterState.inputs[scenario.tool], { today }).headline.value },
+      { scenarioKey: key, today },
+      ctx
+    );
+    return { ok: true, noChange: false, proposal: action };
+  }
+
+  function proposeDecideReportAdd(data, args, ctx) {
+    args = args || {};
+    const toolKey = decideToolKey(args.tool);
+    if (!toolKey) return { ok: false, error: "Which tool result should I add to your report?" };
+    ensureDecideFor(data, ctx);
+    const meta = decide.TOOL_BY_KEY[toolKey];
+    const today = todayOf(args, ctx);
+    const current = decide.compute(toolKey, data.decide.inputs[toolKey], { today });
+    const entries = data.decide.reportEntries || [];
+    const inputsJson = JSON.stringify(data.decide.inputs[toolKey]);
+    const existing = entries.find((entry) => entry.toolKey === toolKey && entry.headline === current.headline.value && JSON.stringify(entry.inputs) === inputsJson);
+    if (existing) return { ok: true, noChange: true, message: `That ${meta.title} snapshot is already in your report.` };
+    const action = proposalBase(
+      "decide.report.add",
+      `Add snapshot to report · ${meta.shortTitle}`,
+      `${meta.title}: report entries ${entries.length} → ${entries.length + 1} (${current.headline.value})`,
+      { toolKey, count: entries.length, headline: current.headline.value },
+      { toolKey, count: entries.length + 1, headline: current.headline.value },
+      { toolKey, today },
+      ctx
+    );
+    return { ok: true, noChange: false, proposal: action };
+  }
+
   /* -------------------- Confirmed reducers (pure) ----------------------- */
 
   function applyPendingAction(data, actionId, ctx) {
@@ -959,6 +1077,29 @@
       if (!rule) return { ok: false, error: "That automation rule is no longer available." };
       action.undoData = { ruleId: rule.id, previousEnabled: Boolean(rule.enabled) };
       rule.enabled = payload.enabled;
+    } else if (action.type === "decide.note") {
+      if (!decide.TOOL_KEYS.includes(payload.toolKey)) return { ok: false, error: "That decision tool is not available." };
+      ensureDecideFor(next, ctx);
+      const previousNote = next.decide.notes[payload.toolKey] || "";
+      action.undoData = { toolKey: payload.toolKey, previousNote };
+      next.decide.notes[payload.toolKey] = String(payload.note || "").slice(0, 600);
+      next.decide.updatedAt = stamp;
+    } else if (action.type === "decide.scenario") {
+      if (!decide.scenarioById(payload.scenarioKey)) return { ok: false, error: "That sample scenario is no longer available." };
+      ensureDecideFor(next, ctx);
+      action.undoData = { previousDecide: clone(next.decide) };
+      next.decide = decide.applyScenario(next.decide, payload.scenarioKey, payload.today || todayOf(payload, ctx));
+      next.decide.updatedAt = stamp;
+    } else if (action.type === "decide.report.add") {
+      if (!decide.TOOL_KEYS.includes(payload.toolKey)) return { ok: false, error: "That decision tool is not available." };
+      ensureDecideFor(next, ctx);
+      const added = decide.addReportEntry(next.decide, payload.toolKey, next.decide.inputs[payload.toolKey], {
+        today: payload.today || todayOf(payload, ctx), nowIso: stamp
+      });
+      if (!added.entry) return { ok: false, error: "That snapshot could not be added to the report." };
+      next.decide = added.state;
+      next.decide.updatedAt = stamp;
+      action.undoData = { entryId: added.entry.id };
     } else {
       return { ok: false, error: "Unsupported action type." };
     }
@@ -1001,6 +1142,23 @@
       const rule = next.rules.find((item) => item.id === undo.ruleId);
       if (!rule || Boolean(rule.enabled) !== action.after.enabled) return { ok: false, error: "That rule changed again after this action, so I can't safely undo it." };
       rule.enabled = undo.previousEnabled;
+    } else if (action.type === "decide.note") {
+      ensureDecideFor(next, ctx);
+      const currentNote = next.decide.notes[undo.toolKey] || "";
+      if (currentNote !== action.after.note) return { ok: false, error: "That decision note changed again after this action, so I can't safely undo it." };
+      next.decide.notes[undo.toolKey] = undo.previousNote || "";
+      next.decide.updatedAt = stamp;
+    } else if (action.type === "decide.scenario") {
+      ensureDecideFor(next, ctx);
+      if (next.decide.lastScenario !== action.payload.scenarioKey) return { ok: false, error: "A different scenario or edit replaced this one, so I can't safely undo it." };
+      next.decide = undo.previousDecide;
+      next.decide.updatedAt = stamp;
+    } else if (action.type === "decide.report.add") {
+      ensureDecideFor(next, ctx);
+      const removed = decide.removeReportEntry(next.decide, undo.entryId);
+      if (!removed.entry) return { ok: false, error: "That report snapshot was already removed." };
+      next.decide = removed.state;
+      next.decide.updatedAt = stamp;
     } else {
       return { ok: false, error: "Unsupported action type." };
     }
@@ -1030,6 +1188,10 @@
     proposeGoalCreate,
     proposeReminderUpdate,
     proposeRuleToggle,
+    computeDecisionTool,
+    proposeDecideNote,
+    proposeDecideScenario,
+    proposeDecideReportAdd,
     applyPendingAction: (data, args, ctx) => applyPendingAction(data, args && args.actionId, ctx),
     undoPendingAction: (data, args, ctx) => undoPendingAction(data, args && args.actionId, ctx)
   };
@@ -1066,6 +1228,10 @@
     proposeGoalCreate,
     proposeReminderUpdate,
     proposeRuleToggle,
+    computeDecisionTool,
+    proposeDecideNote,
+    proposeDecideScenario,
+    proposeDecideReportAdd,
     applyPendingAction,
     undoPendingAction,
     executeTool,
