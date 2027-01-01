@@ -72,7 +72,6 @@ test("boot renders the home dashboard with verified totals, freshness and no run
   assert.equal(document.body.getAttribute("aria-busy"), "false");
   assert.equal(document.querySelector("#pageTitle").textContent, "Home");
   assert.equal(document.querySelector("#view-home").hidden, false);
-  assert.equal(document.querySelector("#view-activity").hidden, true);
   assert.equal(document.querySelector(".nav-item[data-nav='home']").getAttribute("aria-current"), "page");
 
   const text = document.querySelector("#homeContent").textContent;
@@ -87,8 +86,6 @@ test("boot renders the home dashboard with verified totals, freshness and no run
   assert.match(text, /Netflix costs more than before/);
   assert.match(text, /Emergency Fund/);
   assert.match(text, /Rent/);
-  assert.equal(document.querySelector("#freshnessChip").textContent, "Synced · 8 min ago");
-  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), false);
   assert.match(document.querySelector("#homeContent .hero-amount").textContent, /₹1,35,210/);
 
   // Icons hydrated from static marker spans into inline SVG.
@@ -104,123 +101,45 @@ test("boot renders the home dashboard with verified totals, freshness and no run
 
 test("navigation switches views, updates titles and hides other sections", async () => {
   const app = await createApp();
-  const { document, window } = app;
-  click(window, document.querySelector(".side-nav [data-nav='activity']"));
-  assert.equal(document.querySelector("#pageTitle").textContent, "Activity & Budgets");
-  assert.equal(document.querySelector("#view-activity").hidden, false);
-  assert.equal(document.querySelector("#view-home").hidden, true);
-  assert.equal(window.location.hash, "#activity");
+  const { document, window, errors } = app;
+  // Activity & Budgets and Accounts & Security sections are removed; Tools, Assistant Permissions, Settings remain.
+  assert.equal(document.querySelector("[data-nav='activity']"), null);
+  assert.equal(document.querySelector("[data-nav='accounts']"), null);
+  assert.equal(document.querySelector("#view-activity"), null);
+  assert.equal(document.querySelector("#view-accounts"), null);
+  assert.equal(document.querySelector("#freshnessChip"), null);
+  const navs = Array.from(document.querySelectorAll(".side-nav .nav-item")).map((node) => node.getAttribute("data-nav"));
+  assert.deepEqual(navs, ["home", "tools", "assistant", "permissions", "settings"]);
 
   click(window, document.querySelector(".side-nav [data-nav='tools']"));
   assert.equal(document.querySelector("#pageTitle").textContent, "Tools");
   assert.equal(document.querySelector("#view-tools").hidden, false);
+  assert.equal(document.querySelector("#view-home").hidden, true);
+  assert.equal(window.location.hash, "#tools");
   // Tools and Decide are merged into one section: no separate Decide nav entry.
   assert.equal(document.querySelector(".side-nav [data-nav='decide']"), null);
   assert.equal(document.querySelector("#view-decide"), null);
   assert.equal(document.querySelectorAll(".tool-family-tab").length, 2);
 
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
-  assert.equal(document.querySelector("#pageTitle").textContent, "Accounts & Security");
-  assert.match(document.querySelector("#accountsContent").textContent, /Salary Account/);
-  assert.match(document.querySelector("#accountsContent").textContent, /Assistant permissions/);
+  click(window, document.querySelector(".side-nav [data-nav='permissions']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Assistant Permissions");
+  assert.equal(document.querySelector("#view-permissions").hidden, false);
+  assert.match(document.querySelector("#permissionsContent").textContent, /Assistant permissions/);
+  assert.ok(document.querySelector("#aiCard"));
+  assert.equal(document.querySelector("[data-nav='permissions']").getAttribute("aria-current"), "page");
 
-  const dump = dumpStorage(window);
-  const fresh = await createApp({ now: "2027-01-03T10:00:00.000Z", storage: dump });
-  assert.match(fresh.document.querySelector("#freshnessChip").textContent, /^Data stale · /);
-  assert.equal(fresh.document.querySelector("#freshnessChip").classList.contains("is-stale"), true);
-});
+  click(window, document.querySelector(".side-nav [data-nav='settings']"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Settings");
+  assert.equal(document.querySelector("#view-settings").hidden, false);
 
-test("transactions view lists activity, filters, and recategorises inline with undo", async () => {
-  const app = await createApp();
-  const { document, window } = app;
-  click(window, document.querySelector(".side-nav [data-nav='activity']"));
-  const countLabel = () => document.querySelector("#txCountLabel").textContent;
-  assert.match(countLabel(), /^6[0-9] transactions$/);
-  assert.match(document.querySelector("#activityContent").textContent, /Toit Brewpub/);
-
-  const search = document.querySelector("#txSearchInput");
-  search.value = "swiggy";
-  search.dispatchEvent(new window.Event("input", { bubbles: true }));
-  assert.equal(countLabel(), "3 transactions");
-  assert.ok(Array.from(document.querySelectorAll("#txListContainer .tx-merchant")).every((node) => /Swiggy/.test(node.textContent)));
-
-  search.value = "zzzz-no-match";
-  search.dispatchEvent(new window.Event("input", { bubbles: true }));
-  assert.equal(countLabel(), "0 transactions");
-  assert.match(document.querySelector("#txListContainer").textContent, /No matching transactions/);
-  click(window, document.querySelector("[data-action='clear-tx-filters']"));
-  assert.match(countLabel(), /^6[0-9] transactions$/);
-
-  // Category filter + type filter.
-  const catSelect = document.querySelector("#txCategoryFilter");
-  catSelect.value = "Dining";
-  catSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
-  const diningRows = document.querySelectorAll("#txListContainer .tx-row").length;
-  assert.ok(diningRows > 0);
-  assert.ok(Array.from(document.querySelectorAll("#txListContainer .tx-merchant")).every((node) => /Dining/.test(node.closest(".tx-row").querySelector("select").value)));
-  const typeSelect = document.querySelector("#txTypeFilter");
-  typeSelect.value = "income";
-  typeSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
-  assert.match(document.querySelector("#txListContainer").textContent, /No matching transactions/);
-
-  click(window, document.querySelector("[data-action='clear-tx-filters']"));
-  const select = document.querySelector("select[data-tx-category='txn_cur_toit']");
-  assert.equal(select.value, "Dining");
-  select.value = "Entertainment";
-  select.dispatchEvent(new window.Event("change", { bubbles: true }));
-  assert.equal(app.window.PocketlyApp.getState().data.transactions.find((tx) => tx.id === "txn_cur_toit").category, "Entertainment");
-  const toast = document.querySelector("#toast");
-  assert.equal(toast.hidden, false);
-  assert.match(toast.textContent, /Moved Toit Brewpub from Dining to Entertainment/);
-  const undo = toast.querySelector("button");
-  assert.equal(undo.textContent, "Undo");
-  click(window, undo);
-  assert.equal(app.window.PocketlyApp.getState().data.transactions.find((tx) => tx.id === "txn_cur_toit").category, "Dining");
-  assert.equal(document.querySelector("select[data-tx-category='txn_cur_toit']").value, "Dining");
-});
-
-test("budgets tab shows limits and the adjust modal confirms with an undo toast", async () => {
-  const app = await createApp();
-  const { document, window } = app;
-  click(window, document.querySelector(".side-nav [data-nav='activity']"));
-  click(window, document.querySelector("[data-action='activity-tab'][data-tab='budgets']"));
-  const content = document.querySelector("#activityContent").textContent;
-  assert.match(content, /₹78,500/);
-  assert.match(content, /Dining/);
-  assert.match(content, /Over budget/);
-  assert.match(content, /₹1,180 over/);
-
-  click(window, document.querySelector("[data-action='open-budget-modal'][data-category='Dining']"));
-  const modal = document.querySelector("#modalRoot .modal");
-  assert.ok(modal);
-  assert.equal(modal.getAttribute("role"), "dialog");
-  const input = document.querySelector("#budgetLimitInput");
-  assert.equal(input.value, "6000");
-  input.value = "8000";
-  input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  assert.equal(document.querySelector("#budgetModalAfter").textContent, "₹8,000");
-
-  // Invalid value is rejected inline and leaves data untouched.
-  input.value = "-5";
-  click(window, document.querySelector("#budgetConfirmChange"));
-  assert.equal(document.querySelector("#budgetModalError").hidden, false);
-  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
-
-  input.value = "8000";
-  click(window, document.querySelector("#budgetConfirmChange"));
-  assert.equal(document.querySelector("#modalRoot").textContent, "");
-  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 8000);
-  const toast = document.querySelector("#toast");
-  assert.match(toast.textContent, /Dining monthly limit: ₹6,000 → ₹8,000/);
-  assert.ok(document.querySelector("#activityContent").textContent.includes("₹8,000"));
-  click(window, toast.querySelector("button"));
-  assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
-
-  // Escape closes the modal.
-  click(window, document.querySelector("[data-action='open-budget-modal'][data-category='Dining']"));
-  assert.ok(document.querySelector("#modalRoot .modal"));
-  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  assert.equal(document.querySelector("#modalRoot").textContent, "");
+  // Old bookmarks still work through aliases.
+  window.location.hash = "#accounts";
+  window.dispatchEvent(new window.Event("hashchange"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Assistant Permissions");
+  window.location.hash = "#activity";
+  window.dispatchEvent(new window.Event("hashchange"));
+  assert.equal(document.querySelector("#pageTitle").textContent, "Home");
+  assert.deepEqual(errors, []);
 });
 
 test("assistant drawer answers with rich blocks and syncs both mounts", async () => {
@@ -335,10 +254,10 @@ test("multi-step clarification survives a reload and shows the open task in the 
   }
 });
 
-test("accounts view toggles rules and assistant permissions, and blocks gated replies", async () => {
+test("Assistant Permissions page toggles rules and permissions, and blocks gated replies", async () => {
   const app = await createApp();
   const { document, window } = app;
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector(".side-nav [data-nav='permissions']"));
 
   const rule = document.querySelector("input[data-rule-toggle='rule_roundup']");
   assert.equal(rule.checked, true);
@@ -355,11 +274,11 @@ test("accounts view toggles rules and assistant permissions, and blocks gated re
   assert.equal(window.PocketlyApp.getState().data.permissions.read.transactions, false);
   askInDrawer(app, "What's my spending this month?");
   assert.match(document.querySelector("#drawerMessages").textContent, /can't answer that/i);
-  // The denial chip navigates to Accounts & Security.
-  const chip = Array.from(document.querySelectorAll("#drawerMessages .msg:last-child .chip")).find((node) => /Accounts/.test(node.textContent));
+  // The denial chip navigates to Assistant Permissions.
+  const chip = Array.from(document.querySelectorAll("#drawerMessages .msg:last-child .chip")).find((node) => /Permissions/.test(node.textContent));
   assert.ok(chip);
   click(window, chip);
-  assert.equal(document.querySelector("#pageTitle").textContent, "Accounts & Security");
+  assert.equal(document.querySelector("#pageTitle").textContent, "Assistant Permissions");
   assert.equal(document.querySelector("#assistantDrawer").hidden, true);
 
   // Re-enable and confirm writes are blocked when turned off.
@@ -375,28 +294,13 @@ test("accounts view toggles rules and assistant permissions, and blocks gated re
   assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 6000);
 });
 
-test("sync refreshes timestamps with undo, and reset restores the demo snapshot", async () => {
-  const base = await createApp();
-  const app = await createApp({ now: "2027-01-03T10:00:00.000Z", storage: dumpStorage(base.window) });
+test("reset restores the demo snapshot, and the theme toggle persists", async () => {
+  const app = await createApp();
   const { document, window } = app;
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
-  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), true);
-  click(window, document.querySelector("[data-action='sync-all']"));
-  assert.equal(window.PocketlyApp.getState().data.meta.lastSyncedAt, "2027-01-03T10:00:00.000Z");
-  assert.equal(document.querySelector("#freshnessChip").classList.contains("is-stale"), false);
-  assert.equal(document.querySelector("#freshnessChip").textContent, "Synced · just now");
-  const connectedRows = Array.from(document.querySelectorAll("#accountsContent .account-row")).filter((row) => !/Paytm/.test(row.textContent));
-  assert.equal(connectedRows.length, 4);
-  assert.ok(connectedRows.every((row) => /Synced just now/.test(row.textContent)));
-
-  click(window, document.querySelector("#toast button"));
-  assert.notEqual(window.PocketlyApp.getState().data.meta.lastSyncedAt, "2027-01-03T10:00:00.000Z");
-
-  // Reset flow via the confirmation modal.
   askInDrawer(app, "Set my dining budget to 8000");
   click(window, document.querySelector("#drawerMessages .confirm-card [data-action='confirm-action']"));
   assert.equal(window.PocketlyApp.getState().data.budgets.find((b) => b.category === "Dining").limit, 8000);
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector(".side-nav [data-nav='settings']"));
   click(window, document.querySelector("[data-action='reset-data']"));
   assert.match(document.querySelector("#modalRoot .modal").textContent, /Reset demo data\?/);
   click(window, document.querySelector("#resetConfirmButton"));
@@ -425,7 +329,7 @@ test("reset conversation clears messages and cancels open work", async () => {
   const { document, window } = app;
   askInDrawer(app, "Set my dining budget to 8000");
   assert.ok(document.querySelector("#drawerMessages .confirm-card"));
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector(".side-nav [data-nav='permissions']"));
   click(window, document.querySelector("[data-action='reset-chat']"));
   assert.equal(document.querySelector("#drawerMessages .confirm-card"), null);
   assert.equal(window.PocketlyApp.getState().data.pendingActions[0].status, "cancelled");
@@ -766,7 +670,7 @@ test("Ask AI explains Decide results and proposes note, scenario and report chan
 test("AI answers card shows the built-in Gemini model, hides the key, and saves/toggles overrides", async () => {
   const app = await createApp();
   const { document, window, errors } = app;
-  click(window, document.querySelector(".side-nav [data-nav='accounts']"));
+  click(window, document.querySelector(".side-nav [data-nav='permissions']"));
   const card = document.querySelector("#aiCard");
   assert.ok(card);
   assert.equal(document.querySelector("#aiBadgeStatus").textContent, "On");

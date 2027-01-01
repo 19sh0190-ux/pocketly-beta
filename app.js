@@ -21,13 +21,12 @@
 
   const doc = document;
   const THEME_KEY = "pocketly.theme.v2";
-  const VIEWS = ["home", "activity", "tools", "assistant", "accounts", "settings"];
+  const VIEWS = ["home", "tools", "assistant", "permissions", "settings"];
   const PAGE_META = {
     home: { title: "Home", subtitle: "Your money at a glance" },
-    activity: { title: "Activity & Budgets", subtitle: "Every transaction, every limit" },
     tools: { title: "Tools", subtitle: "Plan, compare and decide · 17 deterministic calculators" },
     assistant: { title: "Assistant", subtitle: "Answers from tested tools — never guessed" },
-    accounts: { title: "Accounts & Security", subtitle: "Sources, permissions and your data" },
+    permissions: { title: "Assistant Permissions", subtitle: "What the assistant can read or change, and optional AI answers" },
     settings: { title: "Settings", subtitle: "Your profile, appearance and preferences" }
   };
   const THEME_META = { light: "#b8891f", dark: "#14110b" };
@@ -342,16 +341,6 @@
     $$(".view").forEach((section) => {
       section.hidden = section.getAttribute("data-view") !== state.view;
     });
-
-    const fresh = finance.dataFreshness(state.data, now());
-    const chip = $("#freshnessChip");
-    if (chip) {
-      chip.classList.toggle("is-stale", Boolean(fresh.stale));
-      chip.textContent = fresh.lastSyncedAt
-        ? `${fresh.stale ? "Data stale" : "Synced"} · ${timeAgo(fresh.lastSyncedAt)}`
-        : "Never synced";
-      chip.setAttribute("aria-label", fresh.stale ? "Data is stale. Open Accounts and Security to sync." : "Data is fresh. Open Accounts and Security.");
-    }
 
     const drawer = $("#assistantDrawer");
     if (drawer) drawer.hidden = !state.drawerOpen;
@@ -948,8 +937,7 @@
     /* Spending vs budgets */
     const budgetCard = el("section", { class: "card" });
     const budgetHead = el("div", { class: "card-head" },
-      el("div", {}, el("h2", { text: "Spending vs. budgets" }), el("p", { class: "card-sub", text: `${shortDate(summary.from)} – ${shortDate(summary.to)}` })),
-      el("button", { type: "button", class: "link-btn", dataset: { action: "open-budgets" } }, "All budgets", iconEl("chevronRight"))
+      el("div", {}, el("h2", { text: "Spending vs. budgets" }), el("p", { class: "card-sub", text: `${shortDate(summary.from)} - ${shortDate(summary.to)}` }))
     );
     budgetCard.appendChild(budgetHead);
     if (!summary.hasData || !summary.categories.length) {
@@ -1575,7 +1563,7 @@
       ai.appendChild(el("h3", { text: "AI answers" }));
       const on = llm.isConfigured(aiSettings);
       ai.appendChild(el("p", { text: on ? `On — open-ended questions the on-device tools can't answer go to ${aiLabel(aiSettings)}. Finance numbers and changes still stay with the deterministic tools.` : "Off — answers come only from the on-device rules and calculators." }));
-      ai.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "open-accounts" }, text: on ? "Manage AI settings" : "Set up AI answers" }));
+      ai.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "open-permissions" }, text: on ? "Manage AI settings" : "Set up AI answers" }));
       rail.appendChild(ai);
     }
 
@@ -1607,8 +1595,15 @@
     rail.appendChild(dataCard);
   }
 
+  function normalizeView(view) {
+    if (view === "decide") { state.toolFamily = "decide"; return "tools"; }
+    if (view === "activity") return "home";
+    if (view === "accounts") return "permissions";
+    return view;
+  }
+
   function navigate(view) {
-    if (view === "decide") { view = "tools"; state.toolFamily = "decide"; }
+    view = normalizeView(view);
     if (!VIEWS.includes(view)) return;
     state.view = view;
     if (state.drawerOpen) {
@@ -1982,81 +1977,37 @@
     return card;
   }
 
-  function renderAccounts() {
-    const root = $("#accountsContent");
+  function renderPermissions() {
+    const root = $("#permissionsContent");
     if (!root) return;
     root.textContent = "";
     const data = state.data;
-    const fresh = finance.dataFreshness(data, now());
 
     root.appendChild(el("div", { class: "page-intro" },
       el("div", {},
-        el("h2", { text: "Accounts & security" }),
-        el("p", { text: "Connected balances are demo data stored in this browser only. Sync refreshes the local timestamps; nothing is sent to a server." })
+        el("h2", { text: "Assistant permissions" }),
+        el("p", { text: "Decide what Pocketly's assistant may read or change, and how optional hosted AI answers work. Everything is stored in this browser only — no accounts, no bank connections, no server." })
       ),
       el("div", { class: "row wrap" },
-        el("button", { type: "button", class: "ghost-btn", dataset: { action: "reset-chat" } }, iconEl("refresh"), el("span", { text: "Reset conversation" })),
-        el("button", { type: "button", class: "ghost-btn", dataset: { action: "export-data" } }, iconEl("download"), el("span", { text: "Export JSON" }))
+        el("button", { type: "button", class: "ghost-btn", dataset: { action: "reset-chat" } }, iconEl("refresh"), el("span", { text: "Reset conversation" }))
       )
     ));
 
-    const grid = el("div", { class: "grid two-col" });
-
-    /* Accounts card */
-    const accountsCard = el("section", { class: "card", style: { padding: "0", overflow: "hidden" } });
-    accountsCard.appendChild(el("div", { class: "card-head", style: { padding: "18px 18px 0" } },
-      el("div", {}, el("h2", { text: "Accounts & sources" }), el("p", { class: "card-sub", text: `${data.accounts.length} sources · ${fresh.stale ? "data may be stale" : "all up to date"}` })),
-      el("button", { type: "button", class: "primary-btn", dataset: { action: "sync-all" } }, iconEl("refresh"), el("span", { text: "Sync all" }))
-    ));
-    data.accounts.forEach((account) => {
-      const row = el("div", { class: "account-row" });
-      const iconWrap = el("span", { class: "account-icon" });
-      iconWrap.appendChild(iconEl(account.type === "credit" ? "card" : account.type === "wallet" || account.type === "savings" ? "wallet" : "bank"));
-      row.appendChild(iconWrap);
-      const main = el("div", { style: { minWidth: 0 } });
-      main.appendChild(el("div", { class: "account-name", text: account.name }));
-      const meta = el("div", { class: "account-meta" });
-      meta.appendChild(el("span", { text: `${account.institution} · ${account.type === "wallet" ? account.mask : `••${account.mask}`} · ${ACCOUNT_TYPE_LABEL[account.type] || account.type}` }));
-      meta.appendChild(el("span", { class: "badge", text: account.source }));
-      const status = el("span", { class: "row", style: { gap: "5px" } },
-        el("span", { class: `status-dot ${account.status}` }),
-        el("span", { text: `Synced ${timeAgo(account.lastSyncedAt)}` })
-      );
-      meta.appendChild(status);
-      main.appendChild(meta);
-      row.appendChild(main);
-      row.appendChild(el("div", { class: "account-balance" },
-        el("span", { class: account.balance < 0 ? "negative" : "", text: money(account.balance) }),
-        el("small", { text: account.balance < 0 ? (account.type === "credit" ? "Owed on card" : "Outstanding loan") : "Available" })
-      ));
-      accountsCard.appendChild(row);
-    });
-    accountsCard.appendChild(el("div", { style: { padding: "12px 18px", borderTop: "1px solid var(--line)", background: "var(--surface-2)" } },
-      el("p", { class: "small muted", text: "Net available = positive balances minus balances owed. Safe-to-spend only counts checking accounts." })
-    ));
-    grid.appendChild(accountsCard);
-
-    const rightCol = el("div", { class: "stack" });
-
-    /* Rules */
-    const rulesCard = el("section", { class: "card" });
-    rulesCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Automation rules" }), el("p", { class: "card-sub", text: "Rules can also be changed through the assistant with confirmation." }))));
-    data.rules.forEach((rule) => {
-      const row = el("div", { class: "perm-row" });
-      const text = el("div", { style: { minWidth: 0 } });
-      text.appendChild(el("strong", { text: rule.name }));
-      text.appendChild(el("span", { text: rule.description + (rule.lastTriggeredAt ? ` Last triggered ${timeAgo(rule.lastTriggeredAt)}.` : "") }));
-      row.appendChild(text);
-      row.appendChild(toggleSwitch(rule.enabled, { ruleToggle: rule.id }, `Toggle ${rule.name}`));
-      rulesCard.appendChild(row);
-    });
-    rightCol.appendChild(rulesCard);
+    const grid = el("div", { class: "grid settings-grid" });
+    const left = el("div", { class: "stack" });
+    const right = el("div", { class: "stack" });
 
     /* Permissions */
-    const permCard = el("section", { class: "card" });
-    const permHead = el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Assistant permissions" }), el("p", { class: "card-sub", text: "Turning these off immediately blocks the assistant from reading or changing that data." })));
+    const permCard = el("section", { class: "card", id: "assistantPermissionsCard", "aria-labelledby": "assistantPermissionsTitle" });
+    const permHead = el("div", { class: "card-head" },
+      el("div", {},
+        el("h2", { id: "assistantPermissionsTitle" }, iconEl("shield"), el("span", { text: "Assistant permissions" })),
+        el("p", { class: "card-sub", text: "Turning these off immediately blocks the assistant from reading or changing that data." })
+      ),
+      el("span", { class: "badge accent" }, iconEl("lock"), el("span", { text: "On this device" }))
+    );
     permCard.appendChild(permHead);
-    const permCols = el("div", { class: "grid two-col", style: { gap: "18px" } });
+    const permCols = el("div", { class: "grid two-col perm-cols" });
     const readScopes = [["accounts", "Accounts & balances"], ["transactions", "Transactions & spending"], ["budgets", "Budgets"], ["goals", "Savings goals"], ["bills", "Bills & due dates"], ["rules", "Automation rules"]];
     const writeScopes = [["budgets", "Budgets"], ["transactions", "Transaction categories"], ["goals", "Savings goals"], ["reminders", "Bill reminders"], ["rules", "Automation rules"]];
     const readCol = el("div", {});
@@ -2078,24 +2029,38 @@
     });
     permCols.appendChild(writeCol);
     permCard.appendChild(permCols);
-    rightCol.appendChild(permCard);
+    left.appendChild(permCard);
+
+    /* Automation rules */
+    const rulesCard = el("section", { class: "card", "aria-labelledby": "assistantRulesTitle" });
+    rulesCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { id: "assistantRulesTitle", text: "Assistant rules" }), el("p", { class: "card-sub", text: "Rules can also be changed through the assistant with confirmation." }))));
+    data.rules.forEach((rule) => {
+      const row = el("div", { class: "perm-row" });
+      const text = el("div", { style: { minWidth: 0 } });
+      text.appendChild(el("strong", { text: rule.name }));
+      text.appendChild(el("span", { text: rule.description + (rule.lastTriggeredAt ? ` Last triggered ${timeAgo(rule.lastTriggeredAt)}.` : "") }));
+      row.appendChild(text);
+      row.appendChild(toggleSwitch(rule.enabled, { ruleToggle: rule.id }, `Toggle ${rule.name}`));
+      rulesCard.appendChild(row);
+    });
+    left.appendChild(rulesCard);
 
     /* AI answers (optional hosted model) */
-    if (llm) rightCol.appendChild(renderAiCard());
+    if (llm) right.appendChild(renderAiCard());
+    else right.appendChild(el("section", { class: "card" }, el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "AI answers" }), el("p", { class: "card-sub", text: "The AI module isn't loaded in this build." })))));
 
-    /* Data & privacy */
-    const dataCard = el("section", { class: "card" });
-    dataCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { text: "Your data" }), el("p", { class: "card-sub", text: "Stored under pocketly.finance.v2 in this browser's local storage." }))));
-    const dataActions = el("div", { class: "row wrap" });
-    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn", dataset: { action: "export-data" } }, iconEl("download"), el("span", { text: "Export data as JSON" })));
-    dataActions.appendChild(el("button", { type: "button", class: "ghost-btn danger-btn", dataset: { action: "reset-data" } }, iconEl("trash"), el("span", { text: "Reset demo data" })));
-    dataCard.appendChild(dataActions);
-    dataCard.appendChild(el("div", { class: "callout info", style: { marginTop: "12px" } },
-      el("div", {}, el("strong", { text: "Privacy by design" }), el("span", { text: "Pocketly has no Pocketly backend and no analytics. The deterministic assistant runs on rules and calculators in this page. If you leave optional AI answers on, only open-ended questions and recent chat turns are sent to the chosen AI provider — your accounts, transactions, budgets, goals, bills and Decide inputs are never sent by the AI layer." }))
+    /* How permissions apply */
+    const infoCard = el("section", { class: "card", "aria-labelledby": "permissionsInfoTitle" });
+    infoCard.appendChild(el("div", { class: "card-head" }, el("div", {}, el("h2", { id: "permissionsInfoTitle", text: "How permissions apply" }), el("p", { class: "card-sub", text: "The on-device assistant is deterministic: it only answers with its tested calculators." }))));
+    infoCard.appendChild(el("ul", { class: "perm-notes" },
+      el("li", { text: "Read access controls whether the assistant can look at that category when answering." }),
+      el("li", { text: "Write access lets the assistant propose a change. Nothing changes until you press Confirm on the Before → After card." }),
+      el("li", { text: "Hosted AI answers are only used when the on-device assistant has no fixed answer. Your question and recent chat turns go to the chosen provider; Pocketly's calculations never do." })
     ));
-    rightCol.appendChild(dataCard);
+    right.appendChild(infoCard);
 
-    grid.appendChild(rightCol);
+    grid.appendChild(left);
+    grid.appendChild(right);
     root.appendChild(grid);
   }
 
@@ -2636,10 +2601,9 @@
     }
     if (action === "open-drawer") { openDrawer(); return; }
     if (action === "close-drawer") { closeDrawer(); return; }
-    if (action === "open-accounts") { navigate("accounts"); return; }
-    if (action === "open-budgets") { state.activityTab = "budgets"; navigate("activity"); return; }
+    if (action === "open-accounts") { navigate("permissions"); return; }
+    if (action === "open-permissions") { navigate("permissions"); return; }
     if (action === "navigate") { navigate(actionEl.dataset.view || "home"); return; }
-    if (action === "activity-tab") { state.activityTab = actionEl.dataset.tab === "budgets" ? "budgets" : "transactions"; renderActivity(); return; }
     if (action === "tool-family") { state.toolFamily = actionEl.dataset.family === "decide" ? "decide" : "planning"; renderTools(); return; }
     if (action === "tool-tab") { state.toolFamily = "planning"; state.tool = actionEl.dataset.tool || "savings"; renderTools(); return; }
     if (action === "tool-reset") {
@@ -2650,14 +2614,6 @@
       renderTools();
       return;
     }
-    if (action === "clear-tx-filters") {
-      state.txSearch = "";
-      state.txCategory = "all";
-      state.txType = "all";
-      renderActivity();
-      return;
-    }
-    if (action === "open-budget-modal") { openModal({ type: "budget", category: actionEl.dataset.category }); return; }
     if (action === "close-modal") {
       if (actionEl.classList.contains("modal-backdrop") && target !== actionEl) return;
       closeModal();
@@ -2679,7 +2635,7 @@
       }
       const saved = llm.saveSettings(window.localStorage, { provider: form.provider, model: form.model, apiKey: form.apiKey, enabled: true });
       aiSettings = llm.getSettings(window.localStorage);
-      renderAccounts();
+      renderPermissions();
       showToast(saved.apiKey ? `AI settings saved · ${aiLabel(aiSettings)}` : "AI settings saved");
       return;
     }
@@ -2690,30 +2646,15 @@
       if (current.enabled) {
         llm.saveSettings(window.localStorage, { provider: current.provider, model: current.model, apiKey: current.apiKey, enabled: false });
         aiSettings = llm.getSettings(window.localStorage);
-        renderAccounts();
+        renderPermissions();
         showToast("AI answers turned off — using on-device answers only");
       } else {
         if (!current.apiKey) { showToast("Add an API key first, then turn AI answers on."); return; }
         llm.saveSettings(window.localStorage, { provider: current.provider, model: current.model, apiKey: current.apiKey, enabled: true });
         aiSettings = llm.getSettings(window.localStorage);
-        renderAccounts();
+        renderPermissions();
         showToast(`AI answers on · ${aiLabel(aiSettings)}`);
       }
-      return;
-    }
-    if (action === "sync-all") {
-      const previous = state.data;
-      const stamp = finance.isoNow(now());
-      const next = mutate((draft) => {
-        draft.accounts.forEach((account) => {
-          if (account.source === "connected") {
-            account.lastSyncedAt = stamp;
-            account.status = "synced";
-          }
-        });
-        draft.meta.lastSyncedAt = stamp;
-      });
-      commit(next, { toast: { message: "Connected accounts refreshed — figures are up to date.", action: { label: "Undo", onClick: () => commit(previous, { toast: "Sync timestamps restored" }) } } });
       return;
     }
     if (action === "confirm-action") {
@@ -2812,9 +2753,9 @@
     doc.addEventListener("keydown", handleKeydown);
     bindVisualEffects();
     window.addEventListener("hashchange", () => {
-      const hash = window.location.hash.replace(/^#/, "");
-      if (hash === "decide") {
-        state.toolFamily = "decide";
+      const raw = window.location.hash.replace(/^#/, "");
+      const hash = normalizeView(raw);
+      if (raw === "decide") {
         if (state.view !== "tools") { state.view = "tools"; render(); }
         else renderTools();
         return;
@@ -2831,10 +2772,9 @@
   function render() {
     renderChrome();
     if (state.view === "home") renderHome();
-    else if (state.view === "activity") renderActivity();
     else if (state.view === "tools") renderTools();
     else if (state.view === "assistant") renderAssistant();
-    else if (state.view === "accounts") renderAccounts();
+    else if (state.view === "permissions") renderPermissions();
     else if (state.view === "settings") renderSettings();
     renderMessages();
     renderRail();
@@ -2856,9 +2796,9 @@
       try { aiSettings = llm.getSettings(window.localStorage); } catch (error) { aiSettings = null; }
     }
     finance.saveState(window.localStorage, state.data);
-    const hash = window.location.hash.replace(/^#/, "");
-    if (hash === "decide") { state.view = "tools"; state.toolFamily = "decide"; }
-    else if (VIEWS.includes(hash)) state.view = hash;
+    const rawHash = window.location.hash.replace(/^#/, "");
+    const hash = normalizeView(rawHash);
+    if (VIEWS.includes(hash)) state.view = hash;
     bindEvents();
     render();
     scrollChatToEnd();

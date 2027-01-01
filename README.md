@@ -16,7 +16,7 @@
   <a href="https://github.com/19sh0190-ux/pocketly-beta/issues">All issues</a>
 
   [![Deploy website](https://github.com/19sh0190-ux/pocketly-beta/actions/workflows/deploy-pages.yml/badge.svg?branch=main)](https://github.com/19sh0190-ux/pocketly-beta/actions/workflows/deploy-pages.yml)
-  [![Tests](https://img.shields.io/badge/tests-124%20node%3Atest%20checks-10b981)](#tests)
+  [![Tests](https://img.shields.io/badge/tests-122%20node%3Atest%20checks-10b981)](#tests)
   [![PWA](https://img.shields.io/badge/PWA-installable-10b981)](#install-and-work-offline)
   [![Offline first](https://img.shields.io/badge/offline-first-10b981)](#install-and-work-offline)
 
@@ -26,15 +26,14 @@
 
 Pocketly is a **free, installable browser app** that shows where your money is, what is safe to spend, and what a decision would do to your future balance. It has no backend, no account and no analytics: the demo data, your edits and the conversation all live in this browser's local storage.
 
-The app is organised into five areas:
+The app is organised into four areas:
 
 | Area | What it answers |
 | --- | --- |
 | **Home** | Net available balance, safe to spend, safe to save, spending vs. budgets, goals, upcoming bills and alerts that need a look |
-| **Activity & Budgets** | Every posted transaction with search and filters, inline category changes, and monthly budget cards with an adjust dialog |
 | **Tools** | One merged workspace with two families: **Planning calculators** (savings goal, debt payoff, recurring bills, what-if) and **Money decisions** (13 deterministic decision tools, a one-click sample scenario for each, live reference prices with status badge and last-updated time, decision notes, a printable report and documentation) |
 | **Assistant** | Ask about spending, bills, goals, Decide results, live prices or changes in plain language; answers render metrics, charts, tables and confirmation cards |
-| **Accounts & Security** | Connected sources, sync, automation rules, per-scope assistant permissions, JSON export, reset and theme |
+| **Assistant Permissions** | Control what the assistant may read or change, and configure optional hosted AI answers (provider, model, API key, enable/disable, test connection) |
 
 ## Decide tools
 

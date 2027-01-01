@@ -1125,6 +1125,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
+/* Assistant Permissions page */
+.perm-cols { gap: 18px; }
+.perm-notes { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 9px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.perm-notes li::marker { color: var(--accent); }
+#assistantPermissionsCard .card-head h2, #permissionsInfoTitle { display: inline-flex; align-items: center; gap: 7px; }
+#assistantPermissionsCard .card-head h2 .nav-icon { width: 18px; height: 18px; color: var(--accent-strong); }
+#assistantPermissionsCard .card-head h2 .nav-icon svg { width: 18px; height: 18px; }
+
 /* AI typing indicator */
 .msg.assistant.ai-typing .bubble {
   color: var(--muted);

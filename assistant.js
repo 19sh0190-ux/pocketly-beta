@@ -455,8 +455,8 @@
 
   function deniedRead(data, ctx, intent) {
     const scopes = (READ_SCOPE[intent] || []).filter((scope) => !data.permissions.read[scope]);
-    const text = `I can't answer that because access to ${scopes.map((scope) => scope.replace(/_/g, " ")).join(" and ")} is turned off. You can enable it in Accounts & Security — I won't guess at numbers I can't read.`;
-    const message = addAssistant(data, ctx, text, [{ type: "chips", actions: [{ label: "Open Accounts & Security", action: "navigate", view: "accounts" }] }], [], null);
+    const text = `I can't answer that because access to ${scopes.map((scope) => scope.replace(/_/g, " ")).join(" and ")} is turned off. You can enable it in Assistant Permissions — I won't guess at numbers I can't read.`;
+    const message = addAssistant(data, ctx, text, [{ type: "chips", actions: [{ label: "Open Assistant Permissions", action: "navigate", view: "permissions" }] }], [], null);
     return { data, reply: message, denied: true };
   }
 
@@ -466,8 +466,8 @@
       task.status = "cancelled";
       task.updatedAt = finance.isoNow(ctx.now);
     }
-    const text = `I can't make that change because assistant write access to ${scopes.join(" and ")} is turned off. Enable it in Accounts & Security, or make the change yourself in the app.`;
-    const message = addAssistant(data, ctx, text, [{ type: "chips", actions: [{ label: "Open Accounts & Security", action: "navigate", view: "accounts" }] }], [], task ? task.id : null);
+    const text = `I can't make that change because assistant write access to ${scopes.join(" and ")} is turned off. Enable it in Assistant Permissions and ask again.`;
+    const message = addAssistant(data, ctx, text, [{ type: "chips", actions: [{ label: "Open Assistant Permissions", action: "navigate", view: "permissions" }] }], [], task ? task.id : null);
     return { data, reply: message, denied: true };
   }
 
@@ -991,7 +991,7 @@
       const age = Number.isFinite(fresh.hours) ? `${Math.round(fresh.hours)} hours ago` : "at an unknown time";
       blocks.push({
         type: "callout", tone: "warning", title: "Data may be out of date",
-        text: `Your data was last synced ${fresh.lastSyncedAt ? `${shortDate(fresh.lastSyncedAt)} (${age})` : "never"}. These figures use the stored data — sync in Accounts & Security before relying on them.`
+        text: `Your data was last synced ${fresh.lastSyncedAt ? `${shortDate(fresh.lastSyncedAt)} (${age})` : "never"}. These figures use the stored data — this build stores only demo data on this device, with no bank or account connections.`
       });
     }
     return blocks;
@@ -1014,7 +1014,7 @@
 
   function readSpending(data, ctx) {
     const result = tools.getSpendingSummary(data, {}, ctx);
-    if (!result.hasData) return addAssistant(data, ctx, "I don’t have any posted transactions for this month yet, so I can’t calculate a spending summary. Try syncing in Accounts & Security.", [{ type: "callout", tone: "info", title: "No spending data yet", text: "I won’t estimate or make up figures. Sync an account or add a transaction, then ask again." }], [{ name: "getSpendingSummary", ok: false }]);
+    if (!result.hasData) return addAssistant(data, ctx, "I don’t have any posted transactions for this month yet, so I can’t calculate a spending summary. No bank or account sync is connected in this build.", [{ type: "callout", tone: "info", title: "No spending data yet", text: "I won’t estimate or make up figures. This build has no account sync; it only uses the stored demo data." }], [{ name: "getSpendingSummary", ok: false }]);
     const overs = result.categories.filter((category) => category.status === "over");
     const blocks = [
       { type: "metric_grid", items: [
@@ -1091,7 +1091,7 @@
 
   function readSafeToSpend(data, ctx) {
     const result = tools.getSafeToSpend(data, {}, ctx);
-    if (!result.hasData || !result.checkingAccounts.length) return addAssistant(data, ctx, "I don’t have a checking account on file, so I can’t calculate a safe-to-spend amount.", [{ type: "callout", tone: "info", title: "No checking balance available", text: "Connect or add a checking account in Accounts & Security, then ask again." }], [{ name: "getSafeToSpend", ok: false }]);
+    if (!result.hasData || !result.checkingAccounts.length) return addAssistant(data, ctx, "I don’t have a checking account on file, so I can’t calculate a safe-to-spend amount.", [{ type: "callout", tone: "info", title: "No checking balance available", text: "This build has no account connections; it only uses the stored demo data." }], [{ name: "getSafeToSpend", ok: false }]);
     const negative = result.safeToSpend < 0;
     const blocks = [
       { type: "metric_grid", items: [
@@ -1223,7 +1223,7 @@
 
   function readDebt(data, ctx, text) {
     const accounts = data.accounts.filter((account) => (account.type === "credit" || account.type === "loan") && account.balance < 0);
-    if (!accounts.length) return addAssistant(data, ctx, "I don’t have any credit card or loan balances on file, so there’s no debt payoff to simulate.", [{ type: "callout", tone: "success", title: "No debts on file", text: "If you have a debt elsewhere, add it in Accounts & Security first." }], [{ name: "simulateDebtPayoff", ok: false }]);
+    if (!accounts.length) return addAssistant(data, ctx, "I don’t have any credit card or loan balances on file, so there’s no debt payoff to simulate.", [{ type: "callout", tone: "success", title: "No debts on file", text: "This build has no debt accounts connected; it only uses the stored demo data." }], [{ name: "simulateDebtPayoff", ok: false }]);
     const debts = accounts.map((account) => ({ id: account.id, name: account.name, balance: Math.abs(account.balance), apr: account.apr || 0, minPayment: account.minPayment || Math.max(50, Math.round(Math.abs(account.balance) * 0.02)) }));
     const minimumTotal = debts.reduce((total, debt) => total + debt.minPayment, 0);
     const raw = norm(text);

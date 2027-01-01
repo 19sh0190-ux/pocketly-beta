@@ -399,7 +399,8 @@ test("permissions gate reads and writes before any tool runs", () => {
   assert.deepEqual(readResult.reply.toolCalls, []);
   assert.equal(readResult.data.messages.length, readBlocked.messages.length + 2);
   const chip = readResult.reply.blocks.find((b) => b.type === "chips");
-  assert.equal(chip.actions[0].view, "accounts");
+  assert.equal(chip.actions[0].view, "permissions");
+  assert.match(chip.actions[0].label, /Assistant Permissions/);
 
   const writeBlocked = seed();
   writeBlocked.permissions.write.budgets = false;

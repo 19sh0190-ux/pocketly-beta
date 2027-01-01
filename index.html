@@ -8,17 +8,17 @@
   <title>Pocketly — Your money, clearly</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg?v=gold">
   <link rel="manifest" href="./manifest.json">
-  <link rel="stylesheet" href="./styles.css?v=11">
-  <script src="./finance.js?v=11" defer></script>
-  <script src="./core.js?v=11" defer></script>
-  <script src="./prices.js?v=11" defer></script>
-  <script src="./ai-config.js?v=11" defer></script>
-  <script src="./llm.js?v=11" defer></script>
-  <script src="./decide.js?v=11" defer></script>
-  <script src="./tools.js?v=11" defer></script>
-  <script src="./assistant.js?v=11" defer></script>
-  <script src="./decide-ui.js?v=11" defer></script>
-  <script src="./app.js?v=11" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=12">
+  <script src="./finance.js?v=12" defer></script>
+  <script src="./core.js?v=12" defer></script>
+  <script src="./prices.js?v=12" defer></script>
+  <script src="./ai-config.js?v=12" defer></script>
+  <script src="./llm.js?v=12" defer></script>
+  <script src="./decide.js?v=12" defer></script>
+  <script src="./tools.js?v=12" defer></script>
+  <script src="./assistant.js?v=12" defer></script>
+  <script src="./decide-ui.js?v=12" defer></script>
+  <script src="./app.js?v=12" defer></script>
 </head>
 <body>
   <div class="scroll-progress" aria-hidden="true"><i id="scrollProgress"></i></div>
@@ -37,17 +37,14 @@
         <button type="button" class="nav-item" data-nav="home">
           <span class="nav-icon" data-icon="home" aria-hidden="true"></span><span>Home</span>
         </button>
-        <button type="button" class="nav-item" data-nav="activity">
-          <span class="nav-icon" data-icon="activity" aria-hidden="true"></span><span>Activity &amp; Budgets</span>
-        </button>
         <button type="button" class="nav-item" data-nav="tools">
           <span class="nav-icon" data-icon="tools" aria-hidden="true"></span><span>Tools</span>
         </button>
         <button type="button" class="nav-item" data-nav="assistant">
           <span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Assistant</span>
         </button>
-        <button type="button" class="nav-item" data-nav="accounts">
-          <span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Accounts &amp; Security</span>
+        <button type="button" class="nav-item" data-nav="permissions">
+          <span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Assistant Permissions</span>
         </button>
         <button type="button" class="nav-item" data-nav="settings">
           <span class="nav-icon" data-icon="settings" aria-hidden="true"></span><span>Settings</span>
@@ -74,7 +71,6 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button type="button" id="freshnessChip" class="freshness-chip" data-action="open-accounts" aria-live="polite"></button>
           <button type="button" id="askPocketly" class="primary-btn ask-btn" data-action="open-drawer">
             <span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Ask Pocketly</span>
           </button>
@@ -84,10 +80,6 @@
       <main id="mainContent" class="main-content" tabindex="-1">
         <section class="view" id="view-home" data-view="home" aria-labelledby="pageTitle">
           <div id="homeContent"></div>
-        </section>
-
-        <section class="view" id="view-activity" data-view="activity" hidden aria-labelledby="pageTitle">
-          <div id="activityContent"></div>
         </section>
 
         <section class="view" id="view-tools" data-view="tools" hidden aria-labelledby="pageTitle">
@@ -109,9 +101,8 @@
             <aside id="assistantRail" class="assistant-rail" aria-label="Assistant status"></aside>
           </div>
         </section>
-
-        <section class="view" id="view-accounts" data-view="accounts" hidden aria-labelledby="pageTitle">
-          <div id="accountsContent"></div>
+        <section class="view" id="view-permissions" data-view="permissions" hidden aria-labelledby="pageTitle">
+          <div id="permissionsContent"></div>
         </section>
 
         <section class="view" id="view-settings" data-view="settings" hidden aria-labelledby="pageTitle">
@@ -121,10 +112,9 @@
 
       <nav class="bottom-nav" aria-label="Sections">
         <button type="button" class="bottom-item" data-nav="home"><span class="nav-icon" data-icon="home" aria-hidden="true"></span><span>Home</span></button>
-        <button type="button" class="bottom-item" data-nav="activity"><span class="nav-icon" data-icon="activity" aria-hidden="true"></span><span>Activity</span></button>
         <button type="button" class="bottom-item" data-nav="tools"><span class="nav-icon" data-icon="tools" aria-hidden="true"></span><span>Tools</span></button>
         <button type="button" class="bottom-item" data-nav="assistant"><span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span><span>Assistant</span></button>
-        <button type="button" class="bottom-item" data-nav="accounts"><span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Accounts</span></button>
+        <button type="button" class="bottom-item" data-nav="permissions"><span class="nav-icon" data-icon="shield" aria-hidden="true"></span><span>Permissions</span></button>
         <button type="button" class="bottom-item" data-nav="settings"><span class="nav-icon" data-icon="settings" aria-hidden="true"></span><span>Settings</span></button>
       </nav>
     </div>

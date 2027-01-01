@@ -1,5 +1,5 @@
-const CACHE_NAME = "pocketly-v11";
-const V = "?v=11";
+const CACHE_NAME = "pocketly-v12";
+const V = "?v=12";
 const APP_SHELL = [
   "./",
   "./index.html",
